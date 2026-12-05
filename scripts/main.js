@@ -12,6 +12,7 @@ import { setupEffectColorHooks } from "./system/effect-colors.js";
 import { notifyForce } from "./system/notify.js";
 import { dismissAllThrallsForActor, dismissAllEffectsForActor } from "./spells/spell-helpers.js";
 import { checkIcons } from "./system/icon-check.js";
+import { syncBoneFascinationIcons } from "./system/effect-catalog.js";
 import { loadDramatisIndex, setupDramatisZoneTiles } from "./system/dramatis-art.js";
 
 async function toggleCommandDeck() {
@@ -134,6 +135,16 @@ Hooks.once("init", () => {
         type: Boolean,
         default: true,
         onChange: () => syncTendrilReach()
+    });
+
+    game.settings.register("necromancer-thrall-helper", "showBoneFascinationIcon", {
+        name: "Show Bone Fascination Icon on Thralls",
+        hint: "Bone Fascination gives every thrall a permanent +5 foot Speed effect. Its icon is hidden on the tokens by default to keep the map clean; it still shows on the sheet and in the effects panel. Changing this updates thralls already placed.",
+        scope: "world",
+        config: true,
+        type: Boolean,
+        default: false,
+        onChange: () => syncBoneFascinationIcons()
     });
 
     game.settings.register("necromancer-thrall-helper", "dramatisDefault", {
