@@ -6,7 +6,7 @@
 * Integrates cleanly with my AOE-Easy-Resolve module for Necrotic bomb, Life Tap, Blood Infusion, and more to come. 
 * Thralls display how many friendlies and enemies are within 10 feet in order to give the best indication of when to Necrotic Bomb. 
 
-![Command Deck next to a fight in progress: thrall rows with Strike, Execute and Dismiss, and the spell buttons below](content/command-deck.webp)
+![Command Deck next to a fight in progress: the summon roster, the selected thrall's actions with Execute and Dismiss, and the spell buttons below](content/command-deck.webp)
 
 **Custom Presets & Family Tree**
 * Custom Identities: Configure custom unique thrall identities via actor flags.
@@ -31,15 +31,15 @@
 
 **Bloody Tendrils zone**
 * Each tendril carries an aura effect ("Effect: Bloody Tendril Zone") showing the danger zone; it moves with the token. Saves and damage come from a hidden region that follows the tendril, and exist only for tendrils the GM approved. Esc or right-click undoes the last tendril placed, and Enter sends early.
-* Visibility follows PF2e's aura rules: the zone is visible when the scene has Token Vision on, during an encounter, or when a tendril is selected or hovered (hold Alt to show all). Saves and damage work either way.
-* Zone Appearance (Default Thrall Look, Bloody Tendril): Outline (default, a calm red outline), Outrider: Dramatis (a random tile per tendril from the 0utrider/dramatis repo, picked by your Grim Fascination: Blood, Bone, Flesh or Spirit; otherwise the neutral template set), or Custom file(s) (a path or a local wildcard). Opacity defaults to 0.30. If a tile can't load, the outline is used instead.
+* Visibility of the Outline and Custom zones follows PF2e's aura rules: the zone is visible when the scene has Token Vision on, during an encounter, or when a tendril is selected or hovered (hold Alt to show all). Saves and damage work either way. Outrider: Dramatis zones are tiles, so they show all the time.
+* Zone Appearance (Default Thrall Look, Bloody Tendril): Outline (default, a calm red outline), Outrider: Dramatis (a random reach aura per tendril from the 0utrider/dramatis repo, picked by your Grim Fascination: Blood, Bone, Flesh or Spirit, sized to the 10 ft reach; without a Grim Fascination the outline is used), or Custom file(s) (a path or a local wildcard). Opacity defaults to 0.30 for Outline and Custom; Dramatis zones follow the Zone art opacity setting (0.60 for tendrils at the default). If a tile can't load, the outline is used instead.
 * Thralls and tendrils spawn with the party alliance so players can see their auras and PF2e treats them as allies.
 
 | Outline (default) | Outrider: Dramatis (Grim Fascination: Bone) |
 | --- | --- |
-| ![Bloody Tendril with the default outline zone](content/tendrils-outline.webp) | ![Bloody Tendril with Bone Dramatis tiles](content/tendrils-dramatis.webp) |
+| ![Bloody Tendrils with the default outline zone](content/tendrils-outline.webp) | ![Bloody Tendrils with Bone Dramatis tiles](content/tendrils-dramatis.webp) |
 
-![Default Thrall Look for the Bloody Tendril, with the Zone Appearance options](content/default-look-tendril.webp)
+![Default Thrall Look for the Bloody Tendril, with the Default Art choice and the Zone Appearance options](content/default-look-tendril.webp)
 
 **Token art**
 * Wildcard art: any image path can be a pattern such as `path/to/art/thrall-*.webp`; one matching file is picked at random each time a thrall is summoned.
