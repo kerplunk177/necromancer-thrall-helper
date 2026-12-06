@@ -43,34 +43,47 @@ function clearSpawnMarker(marker) {
 /**
  * Stamp Foundry v14's native `level` ID and matching `elevation` onto a token payload
  * so thralls spawn on the floor the user is actually viewing/targeting.
+ *
+ * `getTokenDocument()` already fills `level` with the scene's first level, so the level is never
+ * empty here: the placing client's view (or else the necromancer's token) always replaces it.
+ * `keepLevel` is for a payload the placing client already stamped (see `levelSet`): the GM then
+ * keeps that level instead of using its own view. Returns true when a level was chosen.
  */
-function applySpawnLevel(payload, scene) {
-    if (!scene) return payload;
+function applySpawnLevel(payload, scene, { keepLevel = false } = {}) {
+    if (!scene) return false;
     const masterId = payload.flags?.["necromancer-thrall-helper"]?.masterId;
     const masterToken = masterId
         ? scene.tokens.find(t => t.actorId === masterId || t.actor?.id === masterId)
         : null;
 
+    let chosen = false;
     if (scene.levels?.size) {
-        if (!payload.level) {
-            if (canvas.ready && canvas.scene?.id === scene.id && canvas.level?.id) {
-                payload.level = canvas.level.id;
-            } else if (masterToken?.level) {
-                payload.level = masterToken.level;
+        const known = id => !!id && scene.levels.has(id);
+        if (keepLevel && known(payload.level)) {
+            chosen = true;
+        } else {
+            const viewed = canvas.ready && canvas.scene?.id === scene.id ? canvas.level?.id : null;
+            const level = known(viewed) ? viewed : (known(masterToken?.level) ? masterToken.level : null);
+            if (level) {
+                payload.level = level;
+                chosen = true;
             }
         }
-        if (payload.elevation === undefined || payload.elevation === null) {
-            if (masterToken && masterToken.level === payload.level) {
-                payload.elevation = masterToken.elevation ?? 0;
-            } else {
-                const levelDoc = payload.level ? scene.levels.get(payload.level) : null;
-                payload.elevation = levelDoc?.elevation?.bottom ?? 0;
-            }
+        // Elevation belongs inside the level's range; a spell may have passed another floor's.
+        const range = scene.levels.get(payload.level)?.elevation;
+        const bottom = Number.isFinite(range?.bottom) ? range.bottom : null;
+        const top = Number.isFinite(range?.top) ? range.top : null;
+        const e = payload.elevation;
+        const inRange = Number.isFinite(e) && (bottom === null || e >= bottom) && (top === null || e <= top);
+        if (!inRange) {
+            payload.elevation = masterToken && masterToken.level === payload.level
+                ? (masterToken.elevation ?? bottom ?? 0)
+                : (bottom ?? 0);
         }
     } else if (payload.elevation === undefined || payload.elevation === null) {
         payload.elevation = masterToken?.elevation ?? 0;
     }
-    return payload;
+    return chosen;
 }
 /**
  * Stamp Foundry v14's active floor onto hazard Region (`levels`) and Drawing (`level`) payloads.
@@ -170,12 +183,12 @@ export function createSpawnBatch({ sceneId = canvas.scene?.id } = {}) {
         /** Queue a placement (players) or spawn it right away (GM). */
         add(payload, extras = {}) {
             const scene = game.scenes.get(sceneId) || canvas.scene;
-            applySpawnLevel(payload, scene);
-            if (isGM) return executeSpawn(payload, sceneId, extras).catch(err => console.error(err));
+            const levelSet = applySpawnLevel(payload, scene);
+            if (isGM) return executeSpawn(payload, sceneId, { ...extras, levelSet }).catch(err => console.error(err));
             const marker = canvas.scene?.id === sceneId
                 ? drawSpawnMarker(payload.x, payload.y, items.length + 1)
                 : null;
-            items.push({ payload, marker, corpse: extras.corpse ?? null, region: extras.region ?? null });
+            items.push({ payload, marker, corpse: extras.corpse ?? null, region: extras.region ?? null, levelSet });
             return items.length;
         },
 
@@ -210,7 +223,7 @@ export function createSpawnBatch({ sceneId = canvas.scene?.id } = {}) {
             const request = {
                 sceneId,
                 necroId,
-                items: items.map((it, i) => ({ index: i + 1, payload: it.payload, corpse: it.corpse, region: it.region }))
+                items: items.map((it, i) => ({ index: i + 1, payload: it.payload, corpse: it.corpse, region: it.region, levelSet: it.levelSet }))
             };
             try {
                 const result = await socketlibSocket.executeAsGM("requestSpawnBatch", request);
@@ -304,7 +317,7 @@ async function requestSpawnBatch({ sceneId, necroId, items = [] } = {}) {
                 sort: maxSort + 100 * (n + 1),
                 hidden: false
             });
-            applySpawnLevel(data, scene);
+            applySpawnLevel(data, scene, { keepLevel: !!it.levelSet });
             await resolvePendingWildcard(data);
             await finalizePendingZone(data);
             applyPartyAlliance(data);
@@ -498,7 +511,7 @@ export async function executeSpawn(payload, sceneId = canvas.scene?.id, extras =
             sort: maxSort + 100, 
             hidden: false 
         });
-        applySpawnLevel(spawnData, scene);
+        applySpawnLevel(spawnData, scene, { keepLevel: !!extras.levelSet });
         await resolvePendingWildcard(spawnData);
         await finalizePendingZone(spawnData);
         applyPartyAlliance(spawnData);
