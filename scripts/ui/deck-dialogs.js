@@ -105,7 +105,7 @@ export async function openDefaultLookDialog(actor) {
             <select id="default-art" title="${artTip}">${Object.entries(artChoices).map(([v, l]) => `<option value="${v}" ${v === artSaved ? "selected" : ""}>${l}</option>`).join("")}</select>
         </div>
         <small id="default-art-hint"></small>
-        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this. Changing it updates spell zones already on the scene; Dramatis tendril zones take it when placed.">
+        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this. Changing it updates zones already on the scene, tendril zones included.">
             <label>Zone art opacity</label>
             <div class="scale-wrap">
                 <input type="range" class="scale-slider" id="dramatis-zone-alpha" data-val-target="dramatis-zone-alpha-val" min="0.1" max="1" step="0.05" value="${dramatisZoneAlpha(actor)}">

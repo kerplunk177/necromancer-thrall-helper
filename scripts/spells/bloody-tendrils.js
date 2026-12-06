@@ -3,6 +3,7 @@ import { notify, placementHint } from "../system/notify.js";
 import { buildTendrilEffect, noteZoneVisibility, getZoneConfig } from "../system/tendril-zone.js";
 import { getSpellDC, getOrImportActor, applyCustomVisuals, createRangeIndicator, attachGhostHUD, buildNecroSpellData } from "./spell-helpers.js";
 import { buildThrallStrikeData } from "./thrall-strike.js";
+import { attachZoneArt } from "../system/dramatis-art.js";
 
 export function bindBloodyTendrilsButton(deck, html) {
     const conjureBtn = html.querySelector(".conjure-tendrils-btn");
@@ -144,7 +145,7 @@ export function bindBloodyTendrilsButton(deck, html) {
 
             const auraFeet = 2 * canvas.scene.grid.distance;
             finalPayload.delta = finalPayload.delta || {};
-            const { effect: zoneEffect, pending: zonePending } = await buildTendrilEffect(actor, auraFeet);
+            const { effect: zoneEffect, pending: zonePending, art: zoneArt } = await buildTendrilEffect(actor, auraFeet);
             // The Strike comes with the tendril, so it threatens (and flanks) before its first command.
             finalPayload.delta.items = [...(finalPayload.delta.items || []), zoneEffect, buildThrallStrikeData(actor, { isTendril: true })];
             if (zonePending) foundry.utils.setProperty(finalPayload, "flags.necromancer-thrall-helper.pendingZone", zonePending);
@@ -185,6 +186,8 @@ export function bindBloodyTendrilsButton(deck, html) {
                     }
                 }
             };
+            // Dramatis art: the GM keeps a Tile on this region, which already follows the tendril.
+            attachZoneArt(regionData, null, zoneArt);
 
             await batch.add(finalPayload, { region: regionData });
 
@@ -203,7 +206,7 @@ export function bindBloodyTendrilsButton(deck, html) {
             onCancel: () => { canvas.stage.off("pointerdown", interactionHandler); if (currentSpawnIndex === 0) actor.update({ "system.resources.focus.value": currentFocus }); cleanUp(); },
             onFinish: () => { canvas.stage.off("pointerdown", interactionHandler); cleanUp(); }
         });
-        noteZoneVisibility();
+        noteZoneVisibility(actor);
         canvas.stage.once("pointerdown", interactionHandler);
     });
 }

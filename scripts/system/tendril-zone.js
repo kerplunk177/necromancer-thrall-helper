@@ -85,7 +85,10 @@ export async function textureLoads(src) {
 
 /**
  * Appearance for one new tendril. `pending` is set when a player without file-browser access picked
- * a local wildcard: the GM resolves it (see finalizePendingZone).
+ * a local wildcard: the GM resolves it (see finalizePendingZone). `art` is set in Dramatis mode: the
+ * value for the tendril region's `dramatisZone` flag. The GM then keeps a Tile on that region, like
+ * the spell zones, because PF2e draws an aura texture clipped to a circle and the art's corners would
+ * be lost.
  */
 export async function buildZoneAppearance(actor) {
     const cfg = getZoneConfig(actor);
@@ -102,7 +105,11 @@ export async function buildZoneAppearance(actor) {
         const art = await pickDramatisTile(actor);
         if (art && await textureLoads(art.src)) {
             const scale = Math.round(art.scale * cfg.scale * 100) / 100;
-            return { appearance: tileAppearance(art.src, dramatisZoneAlpha(actor), scale), pending: null };
+            return {
+                appearance: { border: null, highlight: { color: ZONE_RED, alpha: 0.1 }, texture: null },
+                pending: null,
+                art: { src: art.src, scale, alpha: dramatisZoneAlpha(actor), actor: actor.uuid, zone: "tendril" }
+            };
         }
         warnOnce("dramatis", "Couldn't load the Outrider: Dramatis tendril art (offline?). Using the outline instead.");
         return outline;
@@ -148,7 +155,7 @@ function inlineEffect(auraFeet) {
 
 /**
  * The tendril's zone effect: the module compendium copy when available, else built inline.
- * Returns { effect, pending }.
+ * Returns { effect, pending, art } (art: see buildZoneAppearance).
  */
 export async function buildTendrilEffect(actor, auraFeet) {
     let effect = null;
@@ -168,9 +175,9 @@ export async function buildTendrilEffect(actor, auraFeet) {
     const rule = effect.system.rules.find(r => r.key === "Aura") ?? effect.system.rules[0];
     rule.radius = auraFeet;
     effect.system.tokenIcon = { show: false };
-    const { appearance, pending } = await buildZoneAppearance(actor);
+    const { appearance, pending, art = null } = await buildZoneAppearance(actor);
     rule.appearance = appearance;
-    return { effect, pending };
+    return { effect, pending, art };
 }
 
 /** GM side: resolve a player's pending custom wildcard into the zone texture. */
@@ -189,10 +196,11 @@ export async function finalizePendingZone(payload) {
     return payload;
 }
 
-/** Zone auras only draw on scenes with token vision (and in encounters, or when selected/hovered). */
+/** Zone auras only draw on scenes with token vision (and in encounters, or when selected/hovered). Dramatis art is a Tile, drawn anyway. */
 let visibilityNoticeShown = false;
-export function noteZoneVisibility() {
+export function noteZoneVisibility(actor) {
     if (visibilityNoticeShown || !game.user.isGM || canvas.scene?.tokenVision) return;
+    if (actor && getZoneConfig(actor).mode === "dramatis") return;
     visibilityNoticeShown = true;
     notify("info", "This scene has Token Vision off, so tendril zones won't be drawn. Saves and damage still work.");
 }
