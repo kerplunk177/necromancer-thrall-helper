@@ -1,6 +1,6 @@
 import { notify } from "./notify.js";
-import { getFeatureChoices, getGrantedSlugs, resolveImagePath, listWildcardMatches, isWildcardPath, canBrowseFiles } from "./thrall-manager.js";
-import { dramatisActive } from "./dramatis-art.js";
+import { getFeatureChoices, resolveImagePath, listWildcardMatches, isWildcardPath, canBrowseFiles } from "./thrall-manager.js";
+import { dramatisActive, dramatisThemes, dramatisTendrilAuras, dramatisZoneAlpha } from "./dramatis-art.js";
 
 /**
  * Bloody Tendril zone: the PF2e Aura effect each tendril carries, and how it looks
@@ -8,13 +8,8 @@ import { dramatisActive } from "./dramatis-art.js";
  */
 const MODULE = "necromancer-thrall-helper";
 const ZONE_RED = "#c0392b";
-const MANIFEST_PATH = `modules/${MODULE}/data/dramatis-tendrils.json`;
-const GITHUB_LISTING = "https://api.github.com/repos/0utrider/dramatis/contents/tiles/bloody-tendrils";
 export const TENDRIL_EFFECT_UUID = `Compendium.${MODULE}.necro-effects.Item.necroTendrilZone`;
 export const ZONE_DEFAULTS = { mode: "outline", customPath: "", alpha: 0.3, scale: 1 };
-
-// Grim Fascination slug -> Dramatis style. Anything else uses the neutral "template" set.
-const STYLE_FOR_FASCINATION = { blood: "bloody", bone: "bone", flesh: "flesh", spirit: "spirit" };
 
 const warned = new Set();
 function warnOnce(key, message) {
@@ -36,23 +31,17 @@ export function getZoneConfig(actor) {
     };
 }
 
-/** Dramatis style names for this necromancer: Grim Fascination, plus Widespread Fascination if taken. */
-export function getDramatisStyles(actor) {
-    const slugs = [...getGrantedSlugs(actor, "grim-fascination"), ...getGrantedSlugs(actor, "widespread-fascination")];
-    const styles = [...new Set(slugs.map(s => STYLE_FOR_FASCINATION[s]).filter(Boolean))];
-    return styles.length ? styles : ["template"];
-}
-
 /** For the settings dialog: "Art style: spirit — from Grim Fascination: Spirit". */
 export function describeDramatisStyle(actor) {
-    const styles = getDramatisStyles(actor).join(" + ");
+    const themes = dramatisThemes(actor);
+    if (!themes.length) return "No Grim Fascination found, so tendril zones use the outline.";
     const names = [
         ...getFeatureChoices(actor, "grim-fascination"),
         ...getFeatureChoices(actor, "widespread-fascination")
     ].map(c => c.name);
     return names.length
-        ? `Art style: ${styles} \u2014 from Grim Fascination: ${names.join(", ")}`
-        : `Art style: ${styles} \u2014 no Grim Fascination found`;
+        ? `Art style: ${themes.join(" + ")} \u2014 from Grim Fascination: ${names.join(", ")}`
+        : `Art style: ${themes.join(" + ")}`;
 }
 
 export function outlineAppearance(alpha = ZONE_DEFAULTS.alpha) {
@@ -71,45 +60,15 @@ export function tileAppearance(src, alpha = ZONE_DEFAULTS.alpha, scale = ZONE_DE
     };
 }
 
-let manifestPromise = null;
-/** Shipped manifest, refreshed once per session from the Dramatis repo when reachable. */
-function loadManifest() {
-    manifestPromise ??= (async () => {
-        let manifest = null;
-        try {
-            const res = await fetch(MANIFEST_PATH);
-            if (res.ok) manifest = await res.json();
-        } catch (err) { console.warn("Necromancer Thrall Helper | Could not read the Dramatis manifest:", err); }
-        manifest ??= { base: "https://0utrider.github.io/dramatis/tiles/bloody-tendrils/", styles: {} };
-        try {
-            const ctl = new AbortController();
-            const timer = setTimeout(() => ctl.abort(), 3000);
-            const res = await fetch(GITHUB_LISTING, { signal: ctl.signal });
-            clearTimeout(timer);
-            if (res.ok) {
-                const files = (await res.json()).map(f => f.name).filter(n => /^bloody-tendrils-.+-\d+\.webp$/.test(n));
-                const live = {};
-                for (const name of files) {
-                    const style = name.match(/^bloody-tendrils-(.+)-\d+\.webp$/)[1];
-                    (live[style] ??= []).push(name);
-                }
-                if (Object.keys(live).length) manifest.styles = live;
-            }
-        } catch { /* offline or rate-limited: keep the shipped list */ }
-        return manifest;
-    })();
-    return manifestPromise;
-}
-
+/** A Dramatis reach aura for one new tendril, { src, scale }: not the same one as last time when there's a choice. */
 const lastTile = new Map();
 async function pickDramatisTile(actor) {
-    const manifest = await loadManifest();
-    const pool = getDramatisStyles(actor).flatMap(s => (manifest.styles?.[s] ?? []).map(n => manifest.base + n));
+    const pool = await dramatisTendrilAuras(dramatisThemes(actor));
     if (!pool.length) return null;
     const key = actor.id;
-    const choices = pool.length > 1 ? pool.filter(u => u !== lastTile.get(key)) : pool;
+    const choices = pool.length > 1 ? pool.filter(a => a.src !== lastTile.get(key)) : pool;
     const pick = choices[Math.floor(Math.random() * choices.length)];
-    lastTile.set(key, pick);
+    lastTile.set(key, pick.src);
     return pick;
 }
 
@@ -134,8 +93,17 @@ export async function buildZoneAppearance(actor) {
     if (cfg.mode === "outline") return outline;
 
     if (cfg.mode === "dramatis") {
-        const src = await pickDramatisTile(actor);
-        if (src && await textureLoads(src)) return { appearance: tileAppearance(src, cfg.alpha, cfg.scale), pending: null };
+        if (!dramatisThemes(actor).length) {
+            warnOnce("dramatis-theme", "No Grim Fascination found, so there's no Outrider: Dramatis tendril art. Using the outline instead.");
+            return outline;
+        }
+        // The art's own scale puts its ring on the 10 ft reach; Art Scale adjusts from there.
+        // Opacity is the Dramatis zone art opacity, like the spell zones.
+        const art = await pickDramatisTile(actor);
+        if (art && await textureLoads(art.src)) {
+            const scale = Math.round(art.scale * cfg.scale * 100) / 100;
+            return { appearance: tileAppearance(art.src, dramatisZoneAlpha(actor), scale), pending: null };
+        }
         warnOnce("dramatis", "Couldn't load the Outrider: Dramatis tendril art (offline?). Using the outline instead.");
         return outline;
     }

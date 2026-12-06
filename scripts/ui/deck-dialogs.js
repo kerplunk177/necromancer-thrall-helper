@@ -105,7 +105,7 @@ export async function openDefaultLookDialog(actor) {
             <select id="default-art" title="${artTip}">${Object.entries(artChoices).map(([v, l]) => `<option value="${v}" ${v === artSaved ? "selected" : ""}>${l}</option>`).join("")}</select>
         </div>
         <small id="default-art-hint"></small>
-        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this. Changing it updates zones already on the scene.">
+        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this. Changing it updates spell zones already on the scene; Dramatis tendril zones take it when placed.">
             <label>Zone art opacity</label>
             <div class="scale-wrap">
                 <input type="range" class="scale-slider" id="dramatis-zone-alpha" data-val-target="dramatis-zone-alpha-val" min="0.1" max="1" step="0.05" value="${dramatisZoneAlpha(actor)}">
@@ -137,7 +137,7 @@ export async function openDefaultLookDialog(actor) {
             <button type="button" class="img-picker-btn" data-target="tendril-zone-path" data-type="imagevideo"><i class="fas fa-file-import"></i></button>
         </div>
         <small class="tz-custom">Wildcards (*) work for files on this server, not remote URLs.</small>
-        <div class="form-group">
+        <div class="form-group tz-alpha">
             <label>Opacity</label>
             <div class="scale-wrap">
                 <input type="range" class="scale-slider" id="tendril-zone-alpha" data-val-target="tendril-zone-alpha-val" min="0.05" max="1" step="0.05" value="${zoneCfg.alpha}">
@@ -299,7 +299,7 @@ export async function openDefaultLookDialog(actor) {
                     : theme
                         ? `Summons with no art set below use the ${themeName} set (your Grim Fascination), at their recommended size with the ring painted in. Spell zones get matching art.`
                         : "No Grim Fascination was found: only the theme-locked summons (Skeletal Lancer, Living Graveyard, Conglomerate of Limbs, Recurring Nightmare) and the spell zones get Dramatis art.");
-                dialogHtml.find(".dramatis-zone-alpha").toggle(on);
+                dialogHtml.find(".dramatis-zone-alpha").toggle(on || dialogHtml.find("#tendril-zone-mode").val() === "dramatis");
             };
             // Until the Paizo box has been saved once, it follows the art choice, as it did before it existed.
             const paizoBox = dialogHtml.find("#use-paizo-art");
@@ -345,7 +345,7 @@ export async function openDefaultLookDialog(actor) {
 
             const zoneHints = {
                 outline: "Calm red outline; readable on light and dark maps.",
-                dramatis: "Random tile per tendril from 0utrider/dramatis. Outline hidden.",
+                dramatis: "Random reach aura per tendril from 0utrider/dramatis, at the Zone art opacity above. Art Scale 1 puts its ring on the 10 ft reach. Outline hidden.",
                 custom: "One file per tendril (wildcard picks randomly). Outline hidden."
             };
             const syncZoneMode = () => {
@@ -353,7 +353,9 @@ export async function openDefaultLookDialog(actor) {
                 dialogHtml.find(".tz-dramatis").toggle(mode === "dramatis");
                 dialogHtml.find(".tz-custom").toggle(mode === "custom");
                 dialogHtml.find(".tz-tile").toggle(mode !== "outline");
+                dialogHtml.find(".tz-alpha").toggle(mode !== "dramatis");
                 dialogHtml.find("#tendril-zone-hint").text(zoneHints[mode]);
+                syncDefaultArt();
             };
             dialogHtml.find("#tendril-zone-mode").on("change", syncZoneMode);
             syncZoneMode();

@@ -12,28 +12,28 @@
       {
         "token": "extras/summons/tendril-bone-token-01.webp",
         "portrait": "extras/summons/tendril-bone-portrait-01.webp",
-        "scale": 1
+        "scale": 2.0
       }
     ],
     "tendril-blood": [
       {
         "token": "extras/summons/tendril-blood-token-01.webp",
         "portrait": "extras/summons/tendril-blood-portrait-01.webp",
-        "scale": 1
+        "scale": 2.0
       }
     ],
     "tendril-flesh": [
       {
         "token": "extras/summons/tendril-flesh-token-01.webp",
         "portrait": "extras/summons/tendril-flesh-portrait-01.webp",
-        "scale": 1
+        "scale": 2.0
       }
     ],
     "tendril-spirit": [
       {
         "token": "extras/summons/tendril-spirit-token-01.webp",
         "portrait": "extras/summons/tendril-spirit-portrait-01.webp",
-        "scale": 1
+        "scale": 2.0
       }
     ],
     "thrall-blood-warrior": [
@@ -171,40 +171,192 @@
     ]
   },
   "zones": {
-    "zone-blood-gore": [
+    "blossoming-gore": [
       {
-        "src": "tiles/zones/zone-blood-gore-01.webp",
+        "src": "tiles/zones/blossoming-gore-01.webp",
         "scale": 1.15
       }
     ],
-    "zone-blood-mosquitos": [
+    "dread-mosquitos": [
       {
-        "src": "tiles/zones/zone-blood-mosquitos-01.webp",
+        "src": "tiles/zones/dread-mosquitos-01.webp",
         "scale": 1.15
       }
     ],
-    "zone-bone-graveyard": [
+    "living-graveyard": [
       {
-        "src": "tiles/zones/zone-bone-graveyard-01.webp",
+        "src": "tiles/zones/living-graveyard-01.webp",
         "scale": 1.1
       }
     ],
-    "zone-flesh-horde": [
+    "zombie-horde": [
       {
-        "src": "tiles/zones/zone-flesh-horde-01.webp",
+        "src": "tiles/zones/zombie-horde-01.webp",
         "scale": 1.2
       }
     ],
-    "zone-flesh-thickskin": [
+    "thick-skin": [
       {
-        "src": "tiles/zones/zone-flesh-thickskin-01.webp",
+        "src": "tiles/zones/thick-skin-01.webp",
         "scale": 1.15
       }
     ],
-    "zone-spirit-scream": [
+    "deathly-scream": [
       {
-        "src": "tiles/zones/zone-spirit-scream-01.webp",
+        "src": "tiles/zones/deathly-scream-01.webp",
         "scale": 1.15
+      }
+    ],
+    "tendril-blood": [
+      {
+        "src": "tiles/zones/tendril-blood-01.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-02.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-03.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-04.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-05.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-06.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-07.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-08.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-blood-09.webp",
+        "scale": 1.2
+      }
+    ],
+    "tendril-bone": [
+      {
+        "src": "tiles/zones/tendril-bone-01.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-02.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-03.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-04.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-05.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-06.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-07.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-08.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-bone-09.webp",
+        "scale": 1.2
+      }
+    ],
+    "tendril-flesh": [
+      {
+        "src": "tiles/zones/tendril-flesh-01.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-02.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-03.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-04.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-05.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-06.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-07.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-08.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-flesh-09.webp",
+        "scale": 1.2
+      }
+    ],
+    "tendril-spirit": [
+      {
+        "src": "tiles/zones/tendril-spirit-01.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-02.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-03.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-04.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-05.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-06.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-07.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-08.webp",
+        "scale": 1.2
+      },
+      {
+        "src": "tiles/zones/tendril-spirit-09.webp",
+        "scale": 1.2
       }
     ]
   }
