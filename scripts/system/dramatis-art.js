@@ -213,6 +213,8 @@ export async function applyDramatisLook(payload, actor, kind) {
     payload.texture.scaleY = look.scale;
     if (kind === "tendril") {
         // Tendril art is top-down with its root at the centre, so any angle (and a mirror) fits.
+        // The tendril prototype locks rotation, and a locked token is drawn at 0 whatever its rotation.
+        payload.lockRotation = false;
         payload.rotation = Math.floor(Math.random() * 360);
         if (Math.random() < 0.5) payload.texture.scaleX = -look.scale;
     }
