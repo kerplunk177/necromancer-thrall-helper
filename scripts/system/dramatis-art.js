@@ -45,8 +45,8 @@ const ZONE_SUBJECTS = {
     scream: "deathly-scream"
 };
 
-/** Busy zone art drawn fainter than the necromancer's opacity: the swarm sits at 0.4 at the default 0.65. */
-const ZONE_ALPHA_FACTOR = { storm: 0.4 / 0.65 };
+/** Zone art drawn fainter than the necromancer's opacity: at the default 0.65, the swarm sits at 0.4 and tendril auras at 0.6. */
+const ZONE_ALPHA_FACTOR = { storm: 0.4 / 0.65, tendril: 0.6 / 0.65 };
 
 const warned = new Set();
 function warnOnce(key, message) {
@@ -137,7 +137,7 @@ export function dramatisZoneAlpha(actor) {
 }
 
 /** Tile opacity for one zone kind: the necromancer's opacity times that zone's factor. */
-function zoneTileAlpha(actor, zone) {
+export function zoneTileAlpha(actor, zone) {
     return Math.round(dramatisZoneAlpha(actor) * (ZONE_ALPHA_FACTOR[zone] ?? 1) * 100) / 100;
 }
 

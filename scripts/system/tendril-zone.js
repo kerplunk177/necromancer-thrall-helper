@@ -1,6 +1,6 @@
 import { notify } from "./notify.js";
 import { getFeatureChoices, resolveImagePath, listWildcardMatches, isWildcardPath, canBrowseFiles } from "./thrall-manager.js";
-import { dramatisActive, dramatisThemes, dramatisTendrilAuras, dramatisZoneAlpha } from "./dramatis-art.js";
+import { dramatisActive, dramatisThemes, dramatisTendrilAuras, zoneTileAlpha } from "./dramatis-art.js";
 
 /**
  * Bloody Tendril zone: the PF2e Aura effect each tendril carries, and how it looks
@@ -101,14 +101,14 @@ export async function buildZoneAppearance(actor) {
             return outline;
         }
         // The art's own scale puts its ring on the 10 ft reach; Art Scale adjusts from there.
-        // Opacity is the Dramatis zone art opacity, like the spell zones.
+        // Opacity follows the Dramatis zone art opacity, a little fainter (0.6 at the default 0.65).
         const art = await pickDramatisTile(actor);
         if (art && await textureLoads(art.src)) {
             const scale = Math.round(art.scale * cfg.scale * 100) / 100;
             return {
                 appearance: { border: null, highlight: { color: ZONE_RED, alpha: 0.1 }, texture: null },
                 pending: null,
-                art: { src: art.src, scale, alpha: dramatisZoneAlpha(actor), actor: actor.uuid, zone: "tendril" }
+                art: { src: art.src, scale, alpha: zoneTileAlpha(actor, "tendril"), actor: actor.uuid, zone: "tendril" }
             };
         }
         warnOnce("dramatis", "Couldn't load the Outrider: Dramatis tendril art (offline?). Using the outline instead.");
