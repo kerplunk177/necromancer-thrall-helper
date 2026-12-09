@@ -6,7 +6,7 @@
 * Integrates cleanly with my AOE-Easy-Resolve module for Necrotic bomb, Life Tap, Blood Infusion, and more to come. 
 * Thralls display how many friendlies and enemies are within 10 feet in order to give the best indication of when to Necrotic Bomb. 
 
-![Command Deck next to a fight in progress: thrall rows with Strike, Execute and Dismiss, and the spell buttons below](content/command-deck.webp)
+![Command Deck next to a fight in progress: the summon roster, the selected thrall's actions with Execute and Dismiss, and the spell buttons below](content/command-deck.webp)
 
 **Custom Presets & Family Tree**
 * Custom Identities: Configure custom unique thrall identities via actor flags.
@@ -31,23 +31,23 @@
 
 **Bloody Tendrils zone**
 * Each tendril carries an aura effect ("Effect: Bloody Tendril Zone") showing the danger zone; it moves with the token. Saves and damage come from a hidden region that follows the tendril, and exist only for tendrils the GM approved. Esc or right-click undoes the last tendril placed, and Enter sends early.
-* Visibility follows PF2e's aura rules: the zone is visible when the scene has Token Vision on, during an encounter, or when a tendril is selected or hovered (hold Alt to show all). Saves and damage work either way.
-* Zone Appearance (Default Thrall Look, Bloody Tendril): Outline (default, a calm red outline), Outrider: Dramatis (a random tile per tendril from the 0utrider/dramatis repo, picked by your Grim Fascination: Blood, Bone, Flesh or Spirit; otherwise the neutral template set), or Custom file(s) (a path or a local wildcard). Opacity defaults to 0.30. If a tile can't load, the outline is used instead.
+* Visibility of the Outline and Custom zones follows PF2e's aura rules: the zone is visible when the scene has Token Vision on, during an encounter, or when a tendril is selected or hovered (hold Alt to show all). Saves and damage work either way. Outrider: Dramatis zones are tiles, so they show all the time.
+* Zone Appearance (Default Thrall Look, Bloody Tendril): Outline (default, a calm red outline), Outrider: Dramatis (a random reach aura per tendril from the 0utrider/dramatis repo, picked by your Grim Fascination: Blood, Bone, Flesh or Spirit, sized to the 10 ft reach; without a Grim Fascination the outline is used), or Custom file(s) (a path or a local wildcard). Opacity defaults to 0.30 for Outline and Custom; Dramatis zones follow the Zone art opacity setting (0.60 for tendrils at the default). If a tile can't load, the outline is used instead.
 * Thralls and tendrils spawn with the party alliance so players can see their auras and PF2e treats them as allies.
 
 | Outline (default) | Outrider: Dramatis (Grim Fascination: Bone) |
 | --- | --- |
-| ![Bloody Tendril with the default outline zone](content/tendrils-outline.webp) | ![Bloody Tendril with Bone Dramatis tiles](content/tendrils-dramatis.webp) |
+| ![Bloody Tendrils with the default outline zone](content/tendrils-outline.webp) | ![Bloody Tendrils with Bone Dramatis tiles](content/tendrils-dramatis.webp) |
 
-![Default Thrall Look for the Bloody Tendril, with the Zone Appearance options](content/default-look-tendril.webp)
+![Default Thrall Look for the Bloody Tendril, with the Default Art choice and the Zone Appearance options](content/default-look-tendril.webp)
 
 **Token art**
 * Wildcard art: any image path can be a pattern such as `path/to/art/thrall-*.webp`; one matching file is picked at random each time a thrall is summoned.
   Wildcard art works for every player, including those without file-browser permission: the GM's client resolves the pattern when approving the summon. On older versions, give the Player role "Use File Browser" in Configure Permissions.
 * Animated art: token art can be a `.webm`. Dynamic token rings don't support animation, so the ring is skipped for animated art unless you also set a Ring Subject (a transparent cutout image).
 * Portraits and ring subjects: each look can have a still-image Portrait (shown in the Command Deck and chat cards) and a Ring Subject (the cutout the dynamic ring draws). If the art and these are all wildcards, files that share the same `*` text are paired, e.g. `thrall-03.webm` with `portrait-03.webp` and `subject-03.webp`.
-* Missing token packs: if a thrall or summon type points at art from a token pack that isn't installed, a bundled fallback image is used instead. The plain Thrall's look is chosen in this order: your own default art (Default Summon Config), the bundled art if "Use bundled default instead of compendium art" is checked, the compendium art if its token pack is active, and the bundled art otherwise. "Use bundled art" in Default Summon Config fills the fields in for you to tweak.
-* Outrider: Dramatis art (off by default): themed tokens, portraits and spell-zone art for every summon, matched to your Grim Fascination (bone, blood, flesh or spirit) and sized to each image's recommended scale. The GM can make it the world default in the module settings; each necromancer can turn it on or off, or set their own art, in Default Thrall Look. Needs internet access to GitHub Pages.
+* Missing token packs: if a thrall or summon type points at art from a token pack that isn't installed, a bundled fallback image is used instead. Each summon's look is chosen in this order: art you set for it in Default Thrall Look, then Paizo token pack art if "Use Paizo Token Packs" is checked and the pack is active, then the Default Art choice (Bundled Art or Outrider: Dramatis). The bundled art is tinted per summon type so the different summons are easy to tell apart.
+* Outrider: Dramatis art (off by default): themed tokens, portraits and spell-zone art for every summon, matched to your Grim Fascination (bone, blood, flesh or spirit) and sized to each image's recommended scale. The GM can make it the world default in the module settings; each necromancer can pick it or the bundled art as their Default Art, or set their own art, in Default Thrall Look. Needs internet access to GitHub Pages.
 
 **Effect colors and notifications**
 * Effect Colors (button under Default Thrall Look): choose colors for spell particles from AoE Easy Resolve (Necrotic Bomb/Blast, Desperate Revival, Dread Mosquito), the Blood Pool, the Living Graveyard area, the Thick Skin emanation and range rings, or use the color of the player who owns the necromancer. Nothing changes until you set it. The Necrotic Bomb/Blast zone stays in the owner's player color.

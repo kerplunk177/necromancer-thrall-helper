@@ -554,7 +554,10 @@
 .necro-look .scale-num { flex: 0 0 52px; width: 52px; text-align: center; }
 .necro-look input[type=checkbox] { margin: 0 0 0 auto; }
 .necro-look small { display: block; opacity: .6; font-size: .8em; margin: -2px 4px 8px; }
-.necro-look .summon-cfg-group > button { width: 100%; background: rgba(0,0,0,.5); color: #ddd; border: 1px solid #555; margin-top: 4px; }
+.necro-look small.look-override-note { opacity: .35; margin: 2px 4px 6px; padding: 3px 6px; border-left: 2px solid transparent; border-radius: 2px; transition: opacity .15s, background .15s; }
+.necro-look .own-art-settings, .necro-look .own-art-settings .ring-setting { transition: opacity .15s; }
+.necro-look .own-art-settings.unused, .necro-look .own-art-settings .ring-setting.unused { opacity: .4; }
+.necro-look small.look-override-note.active { opacity: 1; color: #d8b4fe; background: rgba(124,58,237,.15); border-left-color: #7c3aed; }
 .necro-look .dialog-buttons { display: flex; gap: 6px; margin-top: 10px; }
 .necro-look .dialog-buttons button { color: #e4e4e7; background: rgba(0,0,0,.5); border: 1px solid #555; height: 32px; }
 .necro-look .dialog-buttons button.save { flex: 1; background: #4c1d95; border-color: #7c3aed; }

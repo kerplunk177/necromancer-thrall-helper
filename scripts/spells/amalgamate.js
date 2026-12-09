@@ -1,6 +1,7 @@
 import { notify } from "../system/notify.js";
 import { getTokenDistance, applyCustomVisuals } from "./spell-helpers.js";
 import { dramatisActive } from "../system/dramatis-art.js";
+import { applyBundledTint } from "../system/thrall-manager.js";
 import { executeDelete } from "../system/socket.js";    
 import { getNecroEffect } from "../system/effect-catalog.js";
 import { NecroDialog } from "../ui/necro-dialog.js";
@@ -14,8 +15,16 @@ async function amalgamLook(actor, tokenDoc) {
     const MODULE = "necromancer-thrall-helper";
     const update = { name: `Amalgamation (${tokenDoc.name})`, width: 2, height: 2, "texture.scaleX": 1.25, "texture.scaleY": 1.25 };
     const hasCustom = !!(actor.getFlag(MODULE, "amalgamImg") || actor.getFlag(MODULE, "amalgamRingSubject"));
-    if (!hasCustom && !dramatisActive(actor)) return update;
     const src = tokenDoc._source;
+    if (!hasCustom && !dramatisActive(actor)) {
+        // The bundled token gets the Amalgamation tint.
+        const look = applyBundledTint({ texture: { src: src.texture?.src } }, "amalgam");
+        if (look.texture.tint) {
+            update["texture.tint"] = look.texture.tint;
+            update.alpha = look.alpha ?? 1;
+        }
+        return update;
+    }
     const payload = {
         name: update.name,
         actorId: src.actorId,
@@ -29,6 +38,7 @@ async function amalgamLook(actor, tokenDoc) {
     update["texture.scaleX"] = payload.texture.scaleX ?? 1.25;
     update["texture.scaleY"] = payload.texture.scaleY ?? 1.25;
     update.ring = payload.ring;
+    if (payload.texture.tint) update["texture.tint"] = payload.texture.tint;
     const portrait = payload.flags?.[MODULE]?.portrait;
     if (portrait) {
         update[`flags.${MODULE}.portrait`] = portrait;

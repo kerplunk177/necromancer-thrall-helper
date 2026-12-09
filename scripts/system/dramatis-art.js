@@ -37,19 +37,16 @@ TOKEN_SUBJECTS.defaultThrall = TOKEN_SUBJECTS.thrall;
 
 /** Spell zone -> Dramatis zone subject. */
 const ZONE_SUBJECTS = {
-    gore: "zone-blood-gore",
-    storm: "zone-blood-mosquitos",
-    horde: "zone-flesh-horde",
-    graveyard: "zone-bone-graveyard",
-    thickSkin: "zone-flesh-thickskin",
-    scream: "zone-spirit-scream"
+    gore: "blossoming-gore",
+    storm: "dread-mosquitos",
+    horde: "zombie-horde",
+    graveyard: "living-graveyard",
+    thickSkin: "thick-skin",
+    scream: "deathly-scream"
 };
 
-/** Busy zone art drawn fainter than the necromancer's opacity: the swarm sits at 0.4 at the default 0.65. */
-const ZONE_ALPHA_FACTOR = { storm: 0.4 / 0.65 };
-
-/** Token scale by summon kind, over the manifest's. Tendril art has no ring, so its measured scale only fits the square; it reads better larger. */
-const TOKEN_SCALE = { tendril: 1.4 };
+/** Zone art drawn fainter than the necromancer's opacity: at the default 0.65, the swarm sits at 0.4 and tendril auras at 0.6. */
+const ZONE_ALPHA_FACTOR = { storm: 0.4 / 0.65, tendril: 0.6 / 0.65 };
 
 const warned = new Set();
 function warnOnce(key, message) {
@@ -140,7 +137,7 @@ export function dramatisZoneAlpha(actor) {
 }
 
 /** Tile opacity for one zone kind: the necromancer's opacity times that zone's factor. */
-function zoneTileAlpha(actor, zone) {
+export function zoneTileAlpha(actor, zone) {
     return Math.round(dramatisZoneAlpha(actor) * (ZONE_ALPHA_FACTOR[zone] ?? 1) * 100) / 100;
 }
 
@@ -150,14 +147,20 @@ export function dramatisActive(actor) {
     return mode === "default" ? dramatisWorldDefault() : mode === "on";
 }
 
+/** Every art theme this necromancer has: Grim Fascination first, then Widespread Fascination. */
+export function dramatisThemes(actor) {
+    if (!actor) return [];
+    const slugs = [...getGrantedSlugs(actor, "grim-fascination"), ...getGrantedSlugs(actor, "widespread-fascination")];
+    const found = [...new Set(slugs.filter(s => THEMES.includes(s)))];
+    if (found.length) return found;
+    // Older or hand-built actors that carry the fascination feature directly.
+    const own = THEMES.find(t => actor.items?.some(i => i.slug === t || i.name?.toLowerCase() === t));
+    return own ? [own] : [];
+}
+
 /** Art theme from Grim Fascination (Widespread Fascination as a fallback), or null. */
 export function dramatisTheme(actor) {
-    if (!actor) return null;
-    const slugs = [...getGrantedSlugs(actor, "grim-fascination"), ...getGrantedSlugs(actor, "widespread-fascination")];
-    const found = slugs.find(s => THEMES.includes(s));
-    if (found) return found;
-    // Older or hand-built actors that carry the fascination feature directly.
-    return THEMES.find(t => actor.items?.some(i => i.slug === t || i.name?.toLowerCase() === t)) ?? null;
+    return dramatisThemes(actor)[0] ?? null;
 }
 
 function pick(list) {
@@ -174,8 +177,7 @@ function tokenSubject(actor, kind) {
 
 /** The Dramatis art there is for this summon kind, on or off (sync; null until the index loads). */
 export function peekDramatisArt(actor, kind) {
-    const look = index?.tokens[tokenSubject(actor, kind)]?.[0];
-    return look ? { ...look, scale: TOKEN_SCALE[kind] ?? look.scale } : null;
+    return index?.tokens[tokenSubject(actor, kind)]?.[0] ?? null;
 }
 
 /** Synchronous look-up for UI: the art this necromancer's summons get now, or null. */
@@ -207,9 +209,15 @@ export async function applyDramatisLook(payload, actor, kind) {
     if (!look) return false;
     payload.texture ??= {};
     payload.texture.src = look.token;
-    const scale = TOKEN_SCALE[kind] ?? look.scale;
-    payload.texture.scaleX = scale;
-    payload.texture.scaleY = scale;
+    payload.texture.scaleX = look.scale;
+    payload.texture.scaleY = look.scale;
+    if (kind === "tendril") {
+        // Tendril art is top-down with its root at the centre, so any angle (and a mirror) fits.
+        // The tendril prototype locks rotation, and a locked token is drawn at 0 whatever its rotation.
+        payload.lockRotation = false;
+        payload.rotation = Math.floor(Math.random() * 360);
+        if (Math.random() < 0.5) payload.texture.scaleX = -look.scale;
+    }
     if (payload.ring) payload.ring.enabled = false;
     if (look.portrait) foundry.utils.setProperty(payload, `flags.${MODULE}.portrait`, look.portrait);
     return true;
@@ -218,6 +226,15 @@ export async function applyDramatisLook(payload, actor, kind) {
 /* -------------------------------------------- */
 /*  Zones                                       */
 /* -------------------------------------------- */
+
+/**
+ * Tendril reach auras for these themes: [{ src, scale }], where scale fits the art's ring to the
+ * 10 ft reach (5x5). Each entry is already a rotated or mirrored variant; don't turn it further.
+ */
+export async function dramatisTendrilAuras(themes) {
+    await loadDramatisIndex();
+    return themes.flatMap(t => index.zones[`tendril-${t}`] ?? []);
+}
 
 /**
  * The value for a zone region's `flags.necromancer-thrall-helper.dramatisZone`: { src, scale, alpha, actor, zone },

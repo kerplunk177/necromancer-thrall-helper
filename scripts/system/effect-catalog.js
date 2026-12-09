@@ -160,6 +160,7 @@ export const NECRO_EFFECTS = {
 
     boneFascination: {
         module: "necroBoneFascin0", slugs: ["bone-fascination"], names: ["Effect: Bone Fascination"],
+        hideTokenIcon: () => !showBoneFascinationIcon(),
         inline: () => ({
             name: "Effect: Bone Fascination", type: "effect",
             img: "icons/magic/death/skull-pile-glowing-pink.webp",
@@ -434,13 +435,38 @@ export async function getNecroEffect(key, overrides = {}, ctx = {}) {
     }
 
     for (const k of ["_id", "folder", "ownership", "_stats", "_key", "sort"]) delete data[k];
-    if (entry.hideTokenIcon) data.system.tokenIcon = { show: false };
+    const hideIcon = typeof entry.hideTokenIcon === "function" ? entry.hideTokenIcon(ctx) : entry.hideTokenIcon;
+    if (hideIcon) data.system.tokenIcon = { show: false };
+    else if (typeof entry.hideTokenIcon === "function") data.system.tokenIcon = { show: true };
     if (uuid) data._stats = { compendiumSource: uuid };
     data.type = "effect";
     data = foundry.utils.mergeObject(data, overrides, { inplace: false });
     data.flags = foundry.utils.mergeObject(data.flags ?? {}, { [MODULE]: { effectKey: key } });
     sources.set(data, source);
     return data;
+}
+
+/** World setting: show the Bone Fascination effect icon on thrall tokens (off by default). */
+export function showBoneFascinationIcon() {
+    try { return game.settings.get(MODULE, "showBoneFascinationIcon") === true; } catch { return false; }
+}
+
+/**
+ * The setting changed: update the Bone Fascination effect on every thrall already placed (active GM only).
+ * Unlinked tokens carry the effect on their own actor delta, so each token is updated, not the base actor.
+ */
+export async function syncBoneFascinationIcons() {
+    if (!game.users.activeGM?.isSelf) return;
+    const show = showBoneFascinationIcon();
+    for (const scene of game.scenes) {
+        for (const token of scene.tokens) {
+            const actor = token.actor;
+            if (!actor || !token.getFlag(MODULE, "masterId")) continue;
+            const updates = actor.items.filter(i => isNecroEffect(i, "boneFascination") && i.system.tokenIcon?.show !== show)
+                .map(i => ({ _id: i.id, "system.tokenIcon.show": show }));
+            if (updates.length) await actor.updateEmbeddedDocuments("Item", updates).catch(err => console.warn("Necromancer Thrall Helper | Could not update the Bone Fascination icon:", err));
+        }
+    }
 }
 
 /** Does this item match the effect `key`? effectKey flag first, then slug, then the legacy name. */

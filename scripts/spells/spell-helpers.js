@@ -1,5 +1,5 @@
 import { DMG_COLORS } from "../system/dmg-palette.js";
-import { getGrantedSlugs, resolveImageSet, applyRingArt, tokenPortrait, applyDisplayName } from "../system/thrall-manager.js";
+import { getGrantedSlugs, resolveImageSet, applyRingArt, tokenPortrait, applyDisplayName, usePaizoArt, isPackArt, isArtMissing, applyBundledLook, applyBundledTint } from "../system/thrall-manager.js";
 import { notify, notifyForce } from "../system/notify.js";
 import { effectColorNum } from "../system/effect-colors.js";
 import { executeDeleteBatch } from "../system/socket.js";
@@ -206,7 +206,7 @@ export async function getOrImportActor(actorName) {
 /**
  * Apply custom token art, portrait, ring subject, and scale flags for a specific summon prefix.
  * Without custom art (no Token Art or Ring Subject set), Outrider: Dramatis art is used when it's
- * on for this necromancer, at its own measured scale.
+ * the necromancer's Default Art, at its own measured scale, unless Paizo token pack art overrides it.
  */
 export async function applyCustomVisuals(payload, actor, typePrefix) {
     const img = actor.getFlag("necromancer-thrall-helper", `${typePrefix}Img`);
@@ -216,12 +216,23 @@ export async function applyCustomVisuals(payload, actor, typePrefix) {
     const portrait = actor.getFlag("necromancer-thrall-helper", `${typePrefix}Portrait`);
     const ringSubjectPath = actor.getFlag("necromancer-thrall-helper", `${typePrefix}RingSubject`);
 
-    if (!img && !ringSubjectPath && await applyDramatisLook(payload, actor, typePrefix)) {
+    // Paizo token pack art, when wanted and active, overrides the Default Art choice.
+    const packArt = usePaizoArt(actor) && isPackArt(payload.texture?.src);
+    if (!img && !ringSubjectPath && !packArt && await applyDramatisLook(payload, actor, typePrefix)) {
         // A Portrait set without Token Art still wins over the Dramatis portrait.
         const own = portrait ? (await resolveImageSet(payload.texture.src, { portrait })).portrait : null;
         if (own) foundry.utils.setProperty(payload, "flags.necromancer-thrall-helper.portrait", own);
         applyDisplayName(payload, actor.getFlag("necromancer-thrall-helper", `${typePrefix}Name`));
         return payload;
+    }
+
+    // The compendium summons point at Paizo token pack art. Without "Use Paizo Token Packs" that art is
+    // treated like a missing pack: the bundled art, as when the pack isn't installed.
+    const ownArt = !!(img || ringSubjectPath);
+    if (!ownArt && ((!usePaizoArt(actor) && isPackArt(payload.texture?.src)) || isArtMissing(payload.texture?.src))) {
+        applyBundledLook(payload, { portrait: !portrait });
+        const own = portrait ? (await resolveImageSet(payload.texture.src, { portrait })).portrait : null;
+        if (own) foundry.utils.setProperty(payload, "flags.necromancer-thrall-helper.portrait", own);
     }
 
     let ringBlocked = false;
@@ -239,7 +250,9 @@ export async function applyCustomVisuals(payload, actor, typePrefix) {
             foundry.utils.setProperty(payload, "flags.necromancer-thrall-helper.portrait", set.portrait);
         }
     }
-    if (useRing !== undefined) {
+    // Paizo token pack art brings its own ring: the ring settings are for art set here.
+    const packLook = packArt && !img && !ringSubjectPath;
+    if (useRing !== undefined && !packLook) {
         payload.ring = payload.ring || {};
         payload.ring.enabled = useRing;
     }
@@ -250,9 +263,10 @@ export async function applyCustomVisuals(payload, actor, typePrefix) {
         payload.texture.scaleY = scale;
     }
     const effectiveRingScale = ringScale ?? scale;
-    if (effectiveRingScale !== undefined && payload.ring?.subject) {
+    if (effectiveRingScale !== undefined && payload.ring?.subject && !packLook) {
         payload.ring.subject.scale = effectiveRingScale;
     }
+    if (!ownArt) applyBundledTint(payload, typePrefix);
     applyDisplayName(payload, actor.getFlag("necromancer-thrall-helper", `${typePrefix}Name`));
     return payload;
 }

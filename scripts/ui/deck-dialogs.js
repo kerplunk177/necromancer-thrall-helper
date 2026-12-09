@@ -1,7 +1,7 @@
-import { artKind, BUNDLED_THRALL } from "../system/thrall-manager.js";
+import { artKind, BUNDLED_THRALL, usePaizoArt, isPackArt } from "../system/thrall-manager.js";
 import { notify } from "../system/notify.js";
 import { getZoneConfig, describeDramatisStyle } from "../system/tendril-zone.js";
-import { loadDramatisIndex, dramatisMode, dramatisWorldDefault, dramatisTheme, peekDramatisArt, dramatisZoneAlpha } from "../system/dramatis-art.js";
+import { loadDramatisIndex, dramatisActive, dramatisTheme, dramatisZoneAlpha, peekDramatisArt } from "../system/dramatis-art.js";
 import { ownerColor, syncAllParticleColors, EFFECT_COLOR_KEYS } from "../system/effect-colors.js";
 import { DISMISS_ALL_CATEGORIES, getDismissAllFilter } from "../spells/spell-helpers.js";
 import { NecroDialog } from "./necro-dialog.js";
@@ -65,43 +65,58 @@ export async function openDefaultLookDialog(actor) {
         map.name = map.img.replace(/Img$/, "Name");
     }
 
+    // Summon types whose source actor has art from an active Paizo token pack. Shed corpses and
+    // amalgamations start from the plain Thrall.
+    const packSources = { thrall: "Thrall", shed: "Thrall", amalgam: "Thrall", perfected: "Perfected Thrall", lancer: "Skeletal Lancer",
+        nightmare: "Recurring Nightmare", graveyard: "Living Graveyard", tendril: "Bloody Tendril", conglom: "Conglomerate of Limbs" };
+    const thrallPack = game.packs.get("necromancer-thrall-helper.necro-thralls");
+    const packIndex = thrallPack ? await thrallPack.getIndex({ fields: ["prototypeToken.texture.src"] }) : [];
+    const sourceArt = (name) => {
+        const world = name === "Thrall"
+            ? game.actors.find(a => a.name === name && a.getFlag("necromancer-thrall-helper", "isBaseThrall"))
+            : game.actors.find(a => a.name === name);
+        if (world) return world.prototypeToken?.texture?.src;
+        return foundry.utils.getProperty(packIndex.find(e => e.name === name) ?? {}, "prototypeToken.texture.src");
+    };
+    const packKinds = new Set(Object.entries(packSources).filter(([, name]) => isPackArt(sourceArt(name))).map(([key]) => key));
+
+    const BUNDLED_PATHS = new Set(Object.values(BUNDLED_THRALL).filter(v => typeof v === "string"));
+    const ownPath = (flag) => {
+        const v = actor.getFlag("necromancer-thrall-helper", flag) || "";
+        return BUNDLED_PATHS.has(v) ? "" : v;
+    };
     const getCfg = (type) => ({
         name: actor.getFlag("necromancer-thrall-helper", configKeys[type].name) || "",
-        img: actor.getFlag("necromancer-thrall-helper", configKeys[type].img) || "",
-        portrait: actor.getFlag("necromancer-thrall-helper", configKeys[type].portrait) || "",
-        ringSubject: actor.getFlag("necromancer-thrall-helper", configKeys[type].ringSubject) || "",
+        img: ownPath(configKeys[type].img),
+        portrait: ownPath(configKeys[type].portrait),
+        ringSubject: ownPath(configKeys[type].ringSubject),
         ringScale: actor.getFlag("necromancer-thrall-helper", configKeys[type].ringScale),
         ring: actor.getFlag("necromancer-thrall-helper", configKeys[type].ring) ?? true,
         scale: actor.getFlag("necromancer-thrall-helper", configKeys[type].scale) ?? 1.0
     });
 
-    const useBundledSaved = actor.getFlag("necromancer-thrall-helper", "useBundledDefault") === true;
-    const bundledControls = `
-        <hr>
+    const artSaved = dramatisActive(actor) ? "dramatis" : "bundled";
+    const artChoices = { bundled: "Bundled Art", dramatis: "Outrider: Dramatis" };
+    const artTip = "The look summons get when no art is set for them below. Outrider: Dramatis: themed tokens and portraits from 0utrider/dramatis (CC BY 4.0), matched to your Grim Fascination, with matching spell zone art.";
+    const paizoSaved = usePaizoArt(actor);
+    const defaultArtControls = `
         <div class="form-group">
-            <label title="Use the module's included thrall art as the default look, even if Paizo token packs are installed.">Use bundled default instead of compendium art</label>
-            <input type="checkbox" id="use-bundled-default" ${useBundledSaved ? "checked" : ""} title="Use the module's included thrall art as the default look, even if Paizo token packs are installed.">
+            <label title="${artTip}">Default Art</label>
+            <select id="default-art" title="${artTip}">${Object.entries(artChoices).map(([v, l]) => `<option value="${v}" ${v === artSaved ? "selected" : ""}>${l}</option>`).join("")}</select>
         </div>
-        <small>A custom look set above always wins. Without Paizo token packs installed, the bundled art is used automatically.</small>
-        <button type="button" id="use-bundled-art-btn" data-tooltip="Fill the fields above with the bundled art"><i class="fas fa-skull"></i> Use bundled art</button>
-    `;
-
-    const dramatisSaved = dramatisMode(actor);
-    const dramatisModes = { default: `World default (${dramatisWorldDefault() ? "On" : "Off"})`, on: "On", off: "Off" };
-    const dramatisTip = "Themed tokens and portraits from 0utrider/dramatis (CC BY 4.0), matched to your Grim Fascination, at their recommended size. Spell zones get matching art.";
-    const dramatisControls = `
-        <div class="form-group">
-            <label title="${dramatisTip}">Outrider: Dramatis art</label>
-            <select id="dramatis-art-mode" title="${dramatisTip}">${Object.entries(dramatisModes).map(([v, l]) => `<option value="${v}" ${v === dramatisSaved ? "selected" : ""}>${l}</option>`).join("")}</select>
-        </div>
-        <small id="dramatis-art-hint"></small>
-        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this. Changing it updates zones already on the scene.">
+        <small id="default-art-hint"></small>
+        <div class="form-group dramatis-zone-alpha" title="How solid the Dramatis art under your spell zones is. Lower keeps tokens and the map readable. The large Dread Mosquito Storm art is drawn at about 60% of this, Bloody Tendril zones at about 90%. Changing it updates zones already on the scene, tendril zones included.">
             <label>Zone art opacity</label>
             <div class="scale-wrap">
                 <input type="range" class="scale-slider" id="dramatis-zone-alpha" data-val-target="dramatis-zone-alpha-val" min="0.1" max="1" step="0.05" value="${dramatisZoneAlpha(actor)}">
                 <input type="number" min="0.1" max="1" step="0.05" value="${dramatisZoneAlpha(actor)}" id="dramatis-zone-alpha-val" class="scale-num" data-slider="dramatis-zone-alpha" title="Type an exact value">
             </div>
         </div>
+        <div class="form-group">
+            <label for="use-paizo-art">Use Paizo Token Packs</label>
+            <input type="checkbox" id="use-paizo-art" ${paizoSaved ? "checked" : ""}>
+        </div>
+        <small>Use their art when the packs are available and enabled on this table. Overrides the selection above.</small>
         <hr>
     `;
 
@@ -122,7 +137,7 @@ export async function openDefaultLookDialog(actor) {
             <button type="button" class="img-picker-btn" data-target="tendril-zone-path" data-type="imagevideo"><i class="fas fa-file-import"></i></button>
         </div>
         <small class="tz-custom">Wildcards (*) work for files on this server, not remote URLs.</small>
-        <div class="form-group">
+        <div class="form-group tz-alpha">
             <label>Opacity</label>
             <div class="scale-wrap">
                 <input type="range" class="scale-slider" id="tendril-zone-alpha" data-val-target="tendril-zone-alpha-val" min="0.05" max="1" step="0.05" value="${zoneCfg.alpha}">
@@ -152,7 +167,7 @@ export async function openDefaultLookDialog(actor) {
                     <label title="Shown on the token and in chat. The sheet keeps the original name.">Display Name</label>
                     <input type="text" id="${key}-display-name" value="${foundry.utils.escapeHTML(c.name)}" placeholder="${foundry.utils.escapeHTML(map.label)}" title="Shown on the token and in chat. The sheet keeps the original name.">
                 </div>
-                <small class="dramatis-note" data-kind="${key}"></small>
+                <small class="look-override-note" data-kind="${key}">Art set here overrides the Default Art selected above.</small>
                 <div class="form-group">
                     <label>Token Art</label>
                     <input type="text" id="${key}-img-path" value="${c.img}" placeholder="path/art.webp, .webm, or wildcard: path/thrall-*.webm">
@@ -168,11 +183,12 @@ export async function openDefaultLookDialog(actor) {
                     <input type="text" id="${key}-subject-path" value="${c.ringSubject}" placeholder="Optional transparent cutout for the ring (blank = token art)">
                     <button type="button" class="img-picker-btn" data-target="${key}-subject-path" data-type="image"><i class="fas fa-file-import"></i></button>
                 </div>
-                <div class="form-group">
+                <div class="own-art-settings" data-kind="${key}">
+                <div class="form-group ring-setting">
                     <label>Enable Token Ring</label>
                     <input type="checkbox" id="${key}-ring-enabled" ${c.ring ? "checked" : ""}>
                 </div>
-                <small id="${key}-ring-hint"></small>
+                <small id="${key}-ring-hint" class="ring-setting"></small>
                 <div class="form-group">
                     <label>Image Scale</label>
                     <div class="scale-wrap">
@@ -180,18 +196,18 @@ export async function openDefaultLookDialog(actor) {
                         <input type="number" min="0.25" max="5" step="0.05" value="${c.scale}" id="${key}-scale-val" class="scale-num" data-slider="${key}-img-scale" title="Type an exact value">
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group ring-setting">
                     <label>Ring Subject Scale</label>
                     <div class="scale-wrap">
                         <input type="range" class="scale-slider" id="${key}-ring-scale" data-val-target="${key}-ring-scale-val" min="0.5" max="5" step="0.05" value="${c.ringScale ?? c.scale}" ${c.ringScale === undefined ? "disabled" : ""}>
                         <input type="number" min="0.5" max="5" step="0.05" value="${c.ringScale ?? c.scale}" id="${key}-ring-scale-val" class="scale-num" data-slider="${key}-ring-scale" title="Type an exact value" ${c.ringScale === undefined ? "disabled" : ""}>
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group ring-setting">
                     <label>Ring scale matches art scale</label>
                     <input type="checkbox" id="${key}-ring-link" ${c.ringScale === undefined ? "checked" : ""}>
                 </div>
-                ${key === "thrall" ? bundledControls : ""}
+                </div>
                 ${key === "tendril" ? zoneControls : ""}
             </div>
         `;
@@ -200,7 +216,7 @@ export async function openDefaultLookDialog(actor) {
     const formHtml = `
         <form autocomplete="off">
             <p>Default appearance for each summon type.</p>
-            ${dramatisControls}
+            ${defaultArtControls}
             <div class="form-group">
                 <label>Summon</label>
                 <select id="summon-type-selector">${optionsHtml}</select>
@@ -276,34 +292,60 @@ export async function openDefaultLookDialog(actor) {
 
             const theme = dramatisTheme(actor);
             const themeName = theme ? theme[0].toUpperCase() + theme.slice(1) : null;
-            const syncDramatis = () => {
-                const mode = dialogHtml.find("#dramatis-art-mode").val();
-                const on = mode === "default" ? dramatisWorldDefault() : mode === "on";
-                dialogHtml.find("#dramatis-art-hint").text(!on
-                    ? "Off: summons use the art set below, or their usual art."
+            const syncDefaultArt = () => {
+                const on = dialogHtml.find("#default-art").val() === "dramatis";
+                dialogHtml.find("#default-art-hint").text(!on
+                    ? "Summons with no art set below use the module's bundled art."
                     : theme
-                        ? `On: summons with no Token Art or Ring Subject below use the ${themeName} set (your Grim Fascination), at their recommended size with the ring painted in. Spell zones get matching art.`
-                        : "On, but no Grim Fascination was found: only the theme-locked summons (Skeletal Lancer, Living Graveyard, Conglomerate of Limbs, Recurring Nightmare) and the spell zones get Dramatis art.");
-                dialogHtml.find(".dramatis-zone-alpha").toggle(on);
+                        ? `Summons with no art set below use the ${themeName} set (your Grim Fascination), at their recommended size with the ring painted in. Spell zones get matching art.`
+                        : "No Grim Fascination was found: only the theme-locked summons (Skeletal Lancer, Living Graveyard, Conglomerate of Limbs, Recurring Nightmare) and the spell zones get Dramatis art.");
+                dialogHtml.find(".dramatis-zone-alpha").toggle(on || dialogHtml.find("#tendril-zone-mode").val() === "dramatis");
+            };
+            // Until the Paizo box has been saved once, it follows the art choice, as it did before it existed.
+            const paizoBox = dialogHtml.find("#use-paizo-art");
+            const paizoUnset = typeof actor.getFlag("necromancer-thrall-helper", "usePaizoArt") !== "boolean";
+            paizoBox.on("change", () => paizoBox.data("touched", true));
+            dialogHtml.find("#default-art").on("change", () => {
+                if (paizoUnset && !paizoBox.data("touched")) paizoBox.prop("checked", dialogHtml.find("#default-art").val() !== "dramatis");
+                syncDefaultArt();
+            });
+            syncDefaultArt();
+
+            const syncOverride = (key) => {
+                const own = [`#${key}-img-path`, `#${key}-portrait-path`, `#${key}-subject-path`].some(sel => dialogHtml.find(sel).val().trim());
+                dialogHtml.find(`.look-override-note[data-kind="${key}"]`).toggleClass("active", own);
+            };
+            for (const key of Object.keys(configKeys)) {
+                dialogHtml.find(`#${key}-img-path, #${key}-portrait-path, #${key}-subject-path`).on("input change", () => syncOverride(key));
+                syncOverride(key);
+            }
+
+            // Dramatis art brings its own scale and painted ring, so the ring and scale settings only
+            // matter for a summon once it has Token Art or a Ring Subject of its own (or pack art may win).
+            // Paizo token pack art brings its own ring too, so only Image Scale stays live for it.
+            const syncArtRows = () => {
+                const dramatis = dialogHtml.find("#default-art").val() === "dramatis";
+                const paizo = paizoBox.is(":checked");
                 for (const key of Object.keys(configKeys)) {
-                    const art = on ? peekDramatisArt(actor, key) : null;
-                    const custom = !!(dialogHtml.find(`#${key}-img-path`).val().trim() || dialogHtml.find(`#${key}-subject-path`).val().trim());
-                    const note = dialogHtml.find(`.dramatis-note[data-kind="${key}"]`);
-                    if (!art) { note.hide(); continue; }
-                    note.text(custom
-                        ? "Your Token Art below replaces the Outrider: Dramatis art. Clear it (and Ring Subject) to use Dramatis."
-                        : `Blank Token Art: Outrider: Dramatis art at scale ${art.scale}, ${key === "tendril" ? "no ring" : "ring painted in"}. The ring and scale settings below apply to your own art.`).show();
+                    const own = [`#${key}-img-path`, `#${key}-subject-path`].some(sel => dialogHtml.find(sel).val().trim());
+                    const pack = !own && paizo && packKinds.has(key);
+                    const unused = !own && !pack && dramatis && !!peekDramatisArt(actor, key);
+                    const rows = dialogHtml.find(`.own-art-settings[data-kind="${key}"]`);
+                    rows.toggleClass("unused", unused)
+                        .attr("data-tooltip", unused ? "Outrider: Dramatis art uses its own scale and painted ring. These settings apply to Token Art or a Ring Subject set above." : null);
+                    rows.find(".ring-setting").toggleClass("unused", pack)
+                        .attr("data-tooltip", pack ? "Paizo token pack art has its own ring. The ring settings apply to Token Art or a Ring Subject set above." : null);
                 }
             };
-            dialogHtml.find("#dramatis-art-mode").on("change", syncDramatis);
+            dialogHtml.find("#default-art, #use-paizo-art").on("change", syncArtRows);
             for (const key of Object.keys(configKeys)) {
-                dialogHtml.find(`#${key}-img-path, #${key}-subject-path`).on("input change", syncDramatis);
+                dialogHtml.find(`#${key}-img-path, #${key}-subject-path`).on("input change", syncArtRows);
             }
-            syncDramatis();
+            syncArtRows();
 
             const zoneHints = {
                 outline: "Calm red outline; readable on light and dark maps.",
-                dramatis: "Random tile per tendril from 0utrider/dramatis. Outline hidden.",
+                dramatis: "Random reach aura per tendril from 0utrider/dramatis, at the Zone art opacity above. Art Scale 1 puts its ring on the 10 ft reach. Outline hidden.",
                 custom: "One file per tendril (wildcard picks randomly). Outline hidden."
             };
             const syncZoneMode = () => {
@@ -311,22 +353,12 @@ export async function openDefaultLookDialog(actor) {
                 dialogHtml.find(".tz-dramatis").toggle(mode === "dramatis");
                 dialogHtml.find(".tz-custom").toggle(mode === "custom");
                 dialogHtml.find(".tz-tile").toggle(mode !== "outline");
+                dialogHtml.find(".tz-alpha").toggle(mode !== "dramatis");
                 dialogHtml.find("#tendril-zone-hint").text(zoneHints[mode]);
+                syncDefaultArt();
             };
             dialogHtml.find("#tendril-zone-mode").on("change", syncZoneMode);
             syncZoneMode();
-
-            dialogHtml.find("#use-bundled-art-btn").on("click", (evt) => {
-                evt.preventDefault();
-                dialogHtml.find("#thrall-img-path").val(BUNDLED_THRALL.subject);
-                dialogHtml.find("#thrall-portrait-path").val(BUNDLED_THRALL.portrait);
-                dialogHtml.find("#thrall-subject-path").val(BUNDLED_THRALL.subject);
-                dialogHtml.find("#thrall-ring-enabled").prop("checked", true);
-                dialogHtml.find("#thrall-img-scale").val(1).trigger("input");
-                dialogHtml.find("#thrall-ring-link").prop("checked", false).trigger("change");
-                dialogHtml.find("#thrall-ring-scale").val(BUNDLED_THRALL.subjectScale).trigger("input");
-                syncRingHint("thrall");
-            });
 
             const syncRing = (key) => {
                 const linked = dialogHtml.find(`#${key}-ring-link`).is(":checked");
@@ -365,11 +397,10 @@ export async function openDefaultLookDialog(actor) {
                     }
                     const zoneAlpha = parseFloat(dialogHtml.find("#tendril-zone-alpha").val());
                     const zoneScale = parseFloat(dialogHtml.find("#tendril-zone-scale").val());
-                    const dramatisChoice = dialogHtml.find("#dramatis-art-mode").val();
-                    if (dramatisChoice === "on" || dramatisChoice === "off") {
-                        updates["flags.necromancer-thrall-helper.dramatisArt"] = dramatisChoice;
-                    } else {
-                        updates["flags.necromancer-thrall-helper.-=dramatisArt"] = null;
+                    // Only a changed choice is saved, so an untouched one keeps following the world setting.
+                    const artChoice = dialogHtml.find("#default-art").val();
+                    if (artChoice !== artSaved) {
+                        updates["flags.necromancer-thrall-helper.dramatisArt"] = artChoice === "dramatis" ? "on" : "off";
                     }
                     const dramatisAlpha = parseFloat(dialogHtml.find("#dramatis-zone-alpha").val());
                     if (Number.isFinite(dramatisAlpha) && dramatisAlpha !== dramatisZoneAlpha(actor)) {
@@ -384,7 +415,8 @@ export async function openDefaultLookDialog(actor) {
                         alpha: Number.isFinite(zoneAlpha) ? Math.min(1, Math.max(0.05, zoneAlpha)) : 0.3,
                         scale: Number.isFinite(zoneScale) ? Math.min(5, Math.max(0.25, zoneScale)) : 1
                     };
-                    updates["flags.necromancer-thrall-helper.useBundledDefault"] = dialogHtml.find("#use-bundled-default").is(":checked");
+                    updates["flags.necromancer-thrall-helper.usePaizoArt"] = dialogHtml.find("#use-paizo-art").is(":checked");
+                    updates["flags.necromancer-thrall-helper.-=useBundledDefault"] = null;
                     await actor.update(updates);
                     notify("info", "Summon configurations updated successfully.");
                 }
