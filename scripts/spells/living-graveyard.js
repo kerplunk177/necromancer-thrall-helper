@@ -260,10 +260,11 @@ export function bindLivingGraveyardButtons(deck, html) {
 
                         const templateId = templateDoc ? templateDoc.id : null;
                         if (templateId) {
+                            await newTokenDoc.update({ "flags.necromancer-thrall-helper.graveyardTemplateId": templateId });
                             // The template becomes a region on every level of the scene: keep it on the graveyard's.
                             const zone = canvas.scene.regions.get(templateId);
-                            if (newTokenDoc.level) await zone?.update({ levels: [newTokenDoc.level] });
-                            await newTokenDoc.update({ "flags.necromancer-thrall-helper.graveyardTemplateId": templateId });
+                            if (newTokenDoc.level) await zone?.update({ levels: [newTokenDoc.level] })
+                                .catch(err => console.warn("Necromancer Thrall Helper | Could not set the graveyard zone's level:", err));
                         }
 
                         const exactDC = getSpellDC(actor);
