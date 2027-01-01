@@ -154,7 +154,7 @@ export function bindLivingGraveyardButtons(deck, html) {
                 const actor = game.actors.get(deck.necroId) || game.user.character;
                 if (!actor) { deck._isPlacingGraveyard = false; return; }
 
-                const spell = actor.items.find(i => i.name === "Living Graveyard");
+                const spell = actor.items.find(i => i.type === "spell" && i.name === "Living Graveyard");
                 if (!spell) { deck._isPlacingGraveyard = false; return notify("warn", "Living Graveyard spell not found on your sheet."); }
 
                 const currentFocus = actor.system?.resources?.focus?.value || 0;
@@ -261,6 +261,10 @@ export function bindLivingGraveyardButtons(deck, html) {
                         const templateId = templateDoc ? templateDoc.id : null;
                         if (templateId) {
                             await newTokenDoc.update({ "flags.necromancer-thrall-helper.graveyardTemplateId": templateId });
+                            // The template becomes a region on every level of the scene: keep it on the graveyard's.
+                            const zone = canvas.scene.regions.get(templateId);
+                            if (newTokenDoc.level) await zone?.update({ levels: [newTokenDoc.level] })
+                                .catch(err => console.warn("Necromancer Thrall Helper | Could not set the graveyard zone's level:", err));
                         }
 
                         const exactDC = getSpellDC(actor);

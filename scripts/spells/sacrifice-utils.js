@@ -52,9 +52,10 @@ export async function executeConsumeThrall({ actor, tokenDoc }) {
                 icon: '<i class="fas fa-skull"></i>',
                 label: "Consume",
                 callback: async () => {
+                    const currentFocus = actor.system?.resources?.focus?.value || 0;
+                    if (currentFocus > 0) return notify("warn", "Consume Thrall needs you to be at 0 Focus Points.");
                     await executeDelete(tokenDoc.id);
                     await actor.setFlag("necromancer-thrall-helper", "consumeThrallUsed", true);
-                    const currentFocus = actor.system?.resources?.focus?.value || 0;
                     await actor.update({ "system.resources.focus.value": currentFocus + 1 });
 
                     await createNecroCard({

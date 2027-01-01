@@ -416,15 +416,83 @@ export async function buildNecroSpellData(name, img, systemData) {
 
 /**
  * Find or create a Necromancer spell on the actor and apply system data + AoE Easy Resolve flags.
+ * When `useNativeDamage` is true, official PF2e spells keep their native damage & heightening so
+ * AoE Easy Resolve invokes `spell.rollDamage()` (respecting PF2e's Damage Modifier Dialog).
  */
-export async function ensureNecroSpell(actor, { name, img, systemData, aoeFlags = {}, necroFlags = {}, extraUpdates = {} }) {
-    let spell = actor.items.find(i => ["spell", "feat", "action"].includes(i.type) && i.name === name);
-    if (!spell) {
-        const created = await actor.createEmbeddedDocuments("Item", [await buildNecroSpellData(name, img, systemData)]);
-        spell = created[0];
-    } else {
-        await spell.update({ system: systemData, ...extraUpdates });
+export async function ensureNecroSpell(actor, { name, img, systemData, aoeFlags = {}, necroFlags = {}, extraUpdates = {}, useNativeDamage = false }) {
+    const officialSlug = OFFICIAL_SPELLS[name]?.[1];
+    const matchesNameOrSlug = (i) => i.name === name || (officialSlug && i.system?.slug === officialSlug);
+    let spell = actor.items.find(i => i.type === "spell" && matchesNameOrSlug(i));
+    if (!spell && !officialSlug) {
+        spell = actor.items.find(i => ["feat", "action"].includes(i.type) && i.name === name);
     }
+
+    const focusEntry = useNativeDamage
+        ? actor.items.find(i => i.type === "spellcastingEntry" && (i.isFocusPool === true || i.system?.prepared?.value === "focus"))
+        : null;
+    const official = useNativeDamage ? await getOfficialSpellData(name) : null;
+    const hasOfficialDamage = !!(official?.system?.damage && Object.keys(official.system.damage).length > 0);
+
+    if (!spell) {
+        let createData;
+        if (useNativeDamage && hasOfficialDamage) {
+            createData = official;
+            if (systemData?.defense !== undefined) {
+                createData.system.defense = foundry.utils.deepClone(systemData.defense);
+            }
+        } else {
+            createData = await buildNecroSpellData(name, img, systemData);
+        }
+        if (focusEntry && createData.type === "spell") {
+            createData.system = createData.system || {};
+            createData.system.location = { ...(createData.system.location || {}), value: focusEntry.id };
+        }
+        const created = await actor.createEmbeddedDocuments("Item", [createData]);
+        spell = created[0];
+    } else if (useNativeDamage && hasOfficialDamage) {
+        const updates = { ...extraUpdates };
+        if (systemData?.defense !== undefined) {
+            updates["system.defense"] = foundry.utils.deepClone(systemData.defense);
+        }
+
+        // Heal spells previously mutated by older Thrall Helper versions (synthetic "0" damage key or overwritten base rank).
+        const currentDmg = spell.system?.damage || {};
+        const officialKeys = Object.keys(official.system.damage);
+        const hasStaleZero = "0" in currentDmg && !officialKeys.includes("0");
+        const missingOfficialKey = officialKeys.some(k => !(k in currentDmg));
+        const wrongBaseRank = spell.system?.level?.value !== official.system.level.value;
+
+        if (hasStaleZero) updates["system.damage.-=0"] = null;
+        if (missingOfficialKey) {
+            for (const [k, v] of Object.entries(official.system.damage)) {
+                updates[`system.damage.${k}`] = foundry.utils.deepClone(v);
+            }
+        }
+        if (wrongBaseRank) updates["system.level.value"] = official.system.level.value;
+        if ((hasStaleZero || missingOfficialKey || wrongBaseRank) && official.system.heightening) {
+            updates["system.heightening"] = foundry.utils.deepClone(official.system.heightening);
+        }
+        if (!spell.system?.location?.value && focusEntry) {
+            updates["system.location.value"] = focusEntry.id;
+        }
+        await spell.update(updates);
+    } else {
+        const updates = { system: systemData, ...extraUpdates };
+        if (useNativeDamage && !spell.system?.location?.value && focusEntry) {
+            updates["system.location.value"] = focusEntry.id;
+        }
+        await spell.update(updates);
+    }
+
+    if (useNativeDamage) {
+        await spell.update({
+            "flags.aoe-easy-resolve.useCustomDamage": false,
+            "flags.aoe-easy-resolve.-=customDamage": null,
+            "flags.aoe-easy-resolve.-=customDamageType": null,
+            "flags.aoe-easy-resolve.-=baseDamage": null
+        });
+    }
+
     for (const [k, v] of Object.entries(aoeFlags)) {
         await spell.setFlag("aoe-easy-resolve", k, v);
     }

@@ -20,19 +20,48 @@ import {
     hasConjurerOfCorpses,
     buildOwnerMap,
     buildNecroSpellData,
+    classifyThrallToken,
     dismissAllEffectsForActor,
-    dismissAllThrallsForActor
+    dismissAllThrallsForActor,
+    postManualSaveCard
 } from "../spells/spell-helpers.js";
 import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "./necro-card.js";
 import { dramatisZoneFlag } from "./dramatis-art.js";
+import { applyConditionAtLeast, applyOrRaiseBleed, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
+import { destroyedByNecromancer, queueDestroyedThrall, thrallCounts } from "./thrall-destroyed.js";
+import { clearMarchPreview, resolveMarch, showMarchPreview } from "../spells/march-of-the-dead.js";
+import { summonThralls } from "../spells/summon-thrall.js";
+
+const MODULE = "necromancer-thrall-helper";
+/** World-changing reactions run on one GM only; with two GMs connected they would happen twice. */
+const isLeadGM = () => game.users.activeGM?.isSelf ?? game.user.isGM;
 
 globalThis.NecroThrallHelper = globalThis.NecroThrallHelper || {};
 globalThis.NecroThrallHelper.declinedPools = globalThis.NecroThrallHelper.declinedPools || new Set();
 
+/** Why a death card's corpse can't be used: on a floor this user isn't viewing, or gone. */
+function corpseMissingText(tokenId) {
+    const corpse = canvas.scene?.tokens.get(tokenId);
+    const level = corpse && canvas.scene.levels?.get(corpse.level)?.name;
+    return level ? `${corpse.name} is on another level. Switch your view to "${level}" and try again.` : "Could not locate the Necromancer or the corpse.";
+}
+
+/** GM side of Sanguine Mastery. In combat a creature's bleed goes up this way only once per round. */
+async function applySanguineBleed(targetUuid) {
+    const target = await fromUuid(targetUuid);
+    if (!target?.actor) return;
+    if (game.combat?.started) {
+        const round = `${game.combat.id}-${game.combat.round}`;
+        if (target.getFlag(MODULE, "sanguineBleedRound") === round) return notify("warn", `Sanguine Mastery already bled ${target.name} this round.`);
+        await target.setFlag(MODULE, "sanguineBleedRound", round);
+    }
+    await applyOrRaiseBleed(target.actor);
+}
+
 Hooks.once("ready", async () => {
     game.socket.on("module.necromancer-thrall-helper", async (data) => {
-        if (!game.user.isGM) return;
+        if (!isLeadGM()) return;
         if (data.action === "spawnOriginMarker") {
             await globalThis.NecroThrallHelper.spawnOriginMarker(data.sceneId, data.drawingData, data.durationMs);
         }
@@ -49,14 +78,13 @@ Hooks.once("ready", async () => {
             if (msg) await msg.setFlag("necromancer-thrall-helper", "reactionUsed", data.label);
         }
         if (data.action === "purgeMapGraphics") {
-            // One GM deletes; a second connected GM would race it and log "does not exist".
-            if (!game.users.activeGM?.isSelf) return;
             const scene = game.scenes.get(data.sceneId);
             if (!scene) return;
             if (data.regionIds?.length) await scene.deleteEmbeddedDocuments("Region", data.regionIds.filter(id => scene.regions.has(id))).catch(() => {});
             if (data.drawingIds?.length) await scene.deleteEmbeddedDocuments("Drawing", data.drawingIds.filter(id => scene.drawings.has(id))).catch(() => {});
             if (data.templateIds?.length) await scene.deleteEmbeddedDocuments("MeasuredTemplate", data.templateIds.filter(id => scene.templates.has(id))).catch(() => {});
         }
+        if (data.action === "sanguineBleed") await applySanguineBleed(data.targetUuid);
         if (data.action === "addCondition") {
             const targetActor = await fromUuid(data.actorUuid);
             if (targetActor) await targetActor.createEmbeddedDocuments("Item", [data.itemData]).catch(() => {});
@@ -82,11 +110,13 @@ Hooks.once("ready", async () => {
     if (!CONFIG.Actor.documentClass.prototype._necroHelperApplyDamageWrapped) {
         const originalApplyDamage = CONFIG.Actor.documentClass.prototype.applyDamage;
         CONFIG.Actor.documentClass.prototype.applyDamage = async function (options) {
-            const preHp = this.system?.attributes?.hp?.value || 0;
+            // Chat cards call this on a temporary clone of the actor, whose own HP never changes.
+            const actor = fromUuidSync(this.uuid) ?? this;
+            const preHp = actor.system?.attributes?.hp?.value || 0;
             const result = await originalApplyDamage.call(this, options);
-            const postHp = this.system?.attributes?.hp?.value || 0;
+            const postHp = actor.system?.attributes?.hp?.value || 0;
             const hpLost = preHp - postHp;
-            if (hpLost > 0) Hooks.callAll("necroHelperDamageApplied", this, options, hpLost);
+            if (hpLost > 0) Hooks.callAll("necroHelperDamageApplied", actor, options, hpLost);
             return result;
         };
         CONFIG.Actor.documentClass.prototype._necroHelperApplyDamageWrapped = true;
@@ -279,6 +309,7 @@ Hooks.once("ready", async () => {
         }
 
         if (originName.includes("Blossoming Gore Hazard")) {
+            const sprouts = [];
             for (const [tokenId, targetData] of Object.entries(payload.targets)) {
                 if (targetData.hasApplied) continue;
                 const token = canvas.tokens.get(tokenId);
@@ -294,15 +325,23 @@ Hooks.once("ready", async () => {
                 }
                 const drainedVal = (dos === "success" || dos === "failure") ? 1 : (dos === "criticalFailure") ? 2 : 0;
                 if (drainedVal > 0) {
-                    try { if (typeof token.actor.increaseCondition === "function") await token.actor.increaseCondition("drained", { value: drainedVal }); } catch (e) {}
+                    try { await applyConditionAtLeast(token.actor, "drained", drainedVal); } catch (e) {}
                 }
                 const thrallsToSpawn = dos === "failure" ? 1 : dos === "criticalFailure" ? 2 : 0;
-                let receiptContent = `<span style="color: #ff8c00; font-weight: bold;">Drained ${drainedVal}</span>`;
-                if (thrallsToSpawn > 0) {
-                    receiptContent += `<br><div style="margin-top: 4px;"><button type="button" class="gore-spawn-btn" data-count="${thrallsToSpawn}" data-target-id="${tokenId}" style="background: #220000; color: #ff6b6b; border: 1px solid #ff0000; padding: 2px; font-size: 0.85em; border-radius: 4px; cursor: pointer;"><i class="fas fa-ghost"></i> Sprout ${thrallsToSpawn} Thrall(s)</button></div>`;
-                }
+                const receiptContent = `<span style="color: #ff8c00; font-weight: bold;">Drained ${drainedVal}</span>`;
+                if (thrallsToSpawn > 0) sprouts.push({ tokenId, name: token.name, count: thrallsToSpawn });
                 pushReceipt(tokenId, token, receiptContent, `Blossoming Gore (${dos})`);
                 targetData.hasApplied = true;
+            }
+            // On a card of its own: AoE Easy Resolve strips buttons out of its receipts.
+            if (sprouts.length) {
+                const caster = payload.originItem?.actor ?? payload.caster ?? null;
+                const buttons = sprouts.map(t => `<button type="button" class="gore-spawn-btn" data-count="${t.count}" data-target-id="${t.tokenId}" data-necro-id="${caster?.id ?? ""}" style="background: #220000; color: #ff6b6b; border: 1px solid #ff0000; padding: 4px 8px; margin-top: 4px; border-radius: 4px; cursor: pointer;"><i class="fas fa-ghost"></i> ${t.name}: sprout ${t.count} thrall${t.count > 1 ? "s" : ""}</button>`).join("");
+                await createNecroCard({
+                    speaker: ChatMessage.getSpeaker({ actor: caster }),
+                    flavor: `<strong>Blossoming Gore</strong>`,
+                    content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #ff0000;"><p style="margin: 0 0 4px 0;">The drained blood takes shape.</p>${buttons}</div>`
+                });
             }
         }
 
@@ -321,6 +360,26 @@ Hooks.once("ready", async () => {
             }
         }
 
+        if (originName.includes("March of the Dead")) {
+            const caster = payload.originItem?.actor ?? payload.caster ?? null;
+            const originToken = caster?.getActiveTokens?.(false, true)[0]?.uuid ?? null;
+            for (const [tokenId, targetData] of Object.entries(payload.targets)) {
+                if (targetData.hasApplied) continue;
+                const token = canvas.tokens.get(tokenId);
+                const dos = targetData.degreeOfSuccess;
+                if (!token?.actor || !dos) continue;
+                if (dos === "failure" || dos === "criticalFailure") {
+                    if (!findNecroEffect(token.actor, "marchOfTheDead")) {
+                        await token.actor.createEmbeddedDocuments("Item", [await getNecroEffect("marchOfTheDead", {}, { originUuid: caster?.uuid, originToken })]);
+                    }
+                    pushReceipt(tokenId, token, `<span style="color: #a855f7; font-weight: bold;">Overwhelmed! (Encumbered, Slowed 1)</span>`, "March of the Dead");
+                } else {
+                    pushReceipt(tokenId, token, `<span style="color: #4ade80; font-weight: bold;">Holds against the horde!</span>`, "Resisted");
+                }
+                targetData.hasApplied = true;
+            }
+        }
+
         if (originName.includes("Deathly Scream")) {
             for (const [tokenId, targetData] of Object.entries(payload.targets)) {
                 if (targetData.hasApplied) continue;
@@ -329,7 +388,7 @@ Hooks.once("ready", async () => {
                 if (!token?.actor || targetData.isImmune) { targetData.hasApplied = true; continue; }
                 if (dos === "failure" || dos === "criticalFailure") {
                     const val = dos === "failure" ? 1 : 2;
-                    try { if (typeof token.actor.increaseCondition === "function") await token.actor.increaseCondition("frightened", { value: val }); } catch (e) {}
+                    try { await applyConditionAtLeast(token.actor, "frightened", val); } catch (e) {}
                     pushReceipt(tokenId, token, `<span style="color: #00ffff; font-weight: bold;">Terrified! (Frightened ${val})</span>`, "Deathly Scream");
                 }
                 targetData.hasApplied = true;
@@ -347,7 +406,7 @@ Hooks.once("ready", async () => {
                         if (typeof token.actor.increaseCondition === "function") {
                             await token.actor.increaseCondition("off-guard");
                             if (dos === "failure" || dos === "criticalFailure") {
-                                await token.actor.increaseCondition("slowed", { value: dos === "failure" ? 1 : 2 });
+                                await applyConditionAtLeast(token.actor, "slowed", dos === "failure" ? 1 : 2);
                             }
                         }
                     } catch (e) {}
@@ -368,9 +427,7 @@ Hooks.once("ready", async () => {
                     try {
                         await token.actor.createEmbeddedDocuments("Item", [await getNecroEffect("infusedBlood")]);
                         const damageFormula = dos === "success" ? `${spellRank}` : dos === "failure" ? `${spellRank}d6` : `${spellRank * 2}d6`;
-                        if (typeof token.actor.increaseCondition === "function") {
-                            await token.actor.increaseCondition("persistent-damage", { value: damageFormula, suboption: "bleed" });
-                        }
+                        await applyPersistentDamage(token.actor, damageFormula, "bleed");
                         pushReceipt(tokenId, token, `<span style="color: #ff0000; font-weight: bold;">Infused! Bleed Immunity Stripped & takes ${damageFormula} persistent bleed.</span>`, "Blood Infusion");
                     } catch (e) {}
                 }
@@ -386,14 +443,16 @@ Hooks.once("ready", async () => {
                 if (!token?.actor || targetData.isImmune) { targetData.hasApplied = true; continue; }
                 if (dos && dos !== "criticalSuccess") {
                     const drainedVal = dos === "success" ? 1 : dos === "failure" ? 2 : 3;
-                    try { if (typeof token.actor.increaseCondition === "function") await token.actor.increaseCondition("drained", { value: drainedVal }); } catch (e) {}
-                    const hpLost = drainedVal * (token.actor.level || 1);
+                    // The healing is double what the creature loses now, so an older drained doesn't count again.
+                    let newlyDrained = 0;
+                    try { newlyDrained = await applyConditionAtLeast(token.actor, "drained", drainedVal); } catch (e) {}
+                    const hpLost = newlyDrained * Math.max(1, token.actor.level || 1);
                     const healingAmount = hpLost * 2;
                     const caster = payload.originItem?.actor || game.user.character;
                     const eligibleAllies = canvas.tokens.placeables.filter(t => t.actor && (t.actor.system?.details?.alliance === "party" || t.document.disposition === CONST.TOKEN_DISPOSITIONS.FRIENDLY));
                     let recipientActor = caster;
 
-                    if (eligibleAllies.length > 1) {
+                    if (hpLost > 0 && eligibleAllies.length > 1) {
                         await new Promise(resolve => {
                             new NecroDialog({
                                 title: "Life Tap: Siphon Recipient",
@@ -633,13 +692,56 @@ function expireZoneLater(region) {
         if (scene?.regions.has(region.id)) scene.deleteEmbeddedDocuments("Region", [region.id]).catch(() => {});
     }, Math.max(0, due + EXPIRE_GRACE_MS - Date.now()));
 }
-const isLeadGM = () => game.users.activeGM?.isSelf ?? game.user.isGM;
 Hooks.on("createRegion", (region) => {
     if (isLeadGM()) expireZoneLater(region);
 });
 Hooks.on("canvasReady", (canvasObj) => {
     if (!isLeadGM()) return;
     for (const region of canvasObj?.scene?.regions ?? []) expireZoneLater(region);
+});
+
+/**
+ * Sanguine Mastery: in combat, PF2e's fast healing toggle follows whether an enemy within 30 feet of the
+ * necromancer is bleeding. PF2e reads it at the start of the necromancer's turn.
+ */
+const syncSanguineMastery = foundry.utils.debounce(async () => {
+    const combat = game.combat;
+    if (!isLeadGM() || !combat) return;
+    for (const { token, actor } of combat.combatants) {
+        const feat = actor?.items.find(i => i.slug === "sanguine-mastery" || i.name === "Sanguine Mastery");
+        if (!feat || !token) continue;
+        const bleeding = tokensWithin(token, 30, t => t.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE
+            && t.actor.system?.attributes?.hp?.value > 0
+            && t.actor.itemTypes.condition.some(c => c.system.persistent?.damageType === "bleed")).length > 0;
+        if (actor.getRollOptions(["all"]).includes("sanguine-mastery") !== bleeding) await actor.toggleRollOption("all", "sanguine-mastery", feat.id, bleeding);
+    }
+}, 200);
+for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(hook, (item) => { if (item.type === "condition" && item.system.persistent) syncSanguineMastery(); });
+}
+Hooks.on("updateToken", (_token, changes) => { if ("x" in changes || "y" in changes || "level" in changes) syncSanguineMastery(); });
+Hooks.on("updateActor", (_actor, changes) => { if (foundry.utils.hasProperty(changes, "system.attributes.hp.value")) syncSanguineMastery(); });
+// PF2e heals at the start of a turn, so the toggle has to be right before the combat starts.
+Hooks.on("createCombatant", () => syncSanguineMastery());
+// Not combatStart: that one only runs for the user who starts the combat.
+Hooks.on("updateCombat", (_combat, changes) => { if ("round" in changes || "turn" in changes) syncSanguineMastery(); });
+Hooks.on("deleteToken", () => syncSanguineMastery());
+
+/** Blood Pools last 1 minute of game time (10 rounds), however long the table takes to play it. */
+Hooks.on("updateWorldTime", (worldTime) => {
+    if (!isLeadGM()) return;
+    for (const scene of game.scenes) {
+        const poolIds = [];
+        const regionIds = scene.regions.filter(r => {
+            const flags = r.flags?.[MODULE];
+            if (!flags?.isBloodPool || !(worldTime >= flags.expiresAtWorldTime)) return false;
+            poolIds.push(flags.poolId);
+            return true;
+        }).map(r => r.id);
+        if (!regionIds.length) continue;
+        const drawingIds = scene.drawings.filter(d => poolIds.includes(d.flags?.[MODULE]?.poolId)).map(d => d.id);
+        globalThis.NecroThrallHelper.purgeGraphics(scene.id, { regionIds, drawingIds });
+    }
 });
 
 Hooks.on("deleteItem", async (itemDoc, _options, userId) => {
@@ -666,7 +768,7 @@ Hooks.on("preCreateChatMessage", (message) => {
     message.updateSource({ speaker: ChatMessage.getSpeaker({ actor, token: actor.getActiveTokens(false, true)[0] }) });
 });
 
-Hooks.on("deleteToken", async (tokenDoc) => {
+Hooks.on("deleteToken", async (tokenDoc, options) => {
     if (!game.users.activeGM?.isSelf) return;
 
     if (tokenDoc.getFlag("necromancer-thrall-helper", "isRecurringNightmare")) {
@@ -686,62 +788,31 @@ Hooks.on("deleteToken", async (tokenDoc) => {
         || canvas.tokens.placeables.find(t => t.actor?.id === masterId)?.actor;
     if (!masterActor) return;
 
-    // Blood Fascination: Sanguine Return
-    if (masterActor.items.some(i => i.slug === "blood" || i.name === "Blood")) {
-        const currentHP = masterActor.system.attributes.hp.value;
-        const maxHP = masterActor.system.attributes.hp.max;
-        const healAmount = Math.floor(((masterActor.level || 1) + 3) / 4);
-        const actualHealed = Math.min(maxHP - currentHP, healAmount);
-
-        if (actualHealed > 0) {
-            await masterActor.update({ "system.attributes.hp.value": currentHP + actualHealed });
-            const necroToken = masterActor.getActiveTokens()[0] || canvas.tokens.placeables.find(t => t.actor?.id === masterActor.id);
-            if (necroToken && canvas.ready) {
-                canvas.interface.createScrollingText(necroToken.center, `+${actualHealed} HP (Blood)`, {
-                    anchor: CONST.TEXT_ANCHOR_POINTS.TOP,
-                    fill: 0xef4444,
-                    direction: CONST.TEXT_ANCHOR_POINTS.UP
-                });
-            }
-            await createNecroCard({
-                speaker: ChatMessage.getSpeaker({ actor: masterActor }),
-                flavor: `<strong>Sanguine Return</strong>`,
-                content: `<div style="background: rgba(0,0,0,0.3); padding: 6px; border-radius: 4px; border-left: 4px solid #ef4444;"><p style="margin: 0; font-size: 0.95em;">A thrall falls, and its infused blood rushes back to <b>${masterActor.name}</b>, restoring <b>${actualHealed} HP</b>.</p></div>`
-            });
-        }
-    }
-
-    // Flesh Fascination: Gory Terrain
-    if (masterActor.items.some(i => i.slug === "flesh" || i.name === "Flesh")) {
-        const tX = tokenDoc.x, tY = tokenDoc.y, tW = tokenDoc.width || 1, tH = tokenDoc.height || 1;
-        await createNecroCard({
-            speaker: ChatMessage.getSpeaker({ actor: masterActor }),
-            flavor: `<strong>Flesh Fascination</strong>`,
-            content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #9ca3af;"><p style="margin: 0 0 6px 0;"><b>${tokenDoc.name}</b> collapses into a heap of grotesque meat.</p><p style="margin: 0 0 8px 0; font-size: 0.9em; color: #ccc;">Do you want to leave behind difficult terrain (10 minutes)?</p><div style="text-align: center;"><button type="button" class="flesh-terrain-btn" data-x="${tX}" data-y="${tY}" data-w="${tW}" data-h="${tH}" data-master="${masterActor.id}" style="background: #1f2937; color: #d1d5db; border: 1px solid #4b5563; padding: 4px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-spider"></i> Leave Gory Remains</button></div></div>`
-        });
-    }
-
-    // Reinforced Skeleton: Speed Surge
-    if (masterActor.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
-        const existingEffect = findNecroEffect(masterActor, "reinforcedSkeleton");
-        if (!existingEffect) {
-            await masterActor.createEmbeddedDocuments("Item", [await getNecroEffect("reinforcedSkeleton")]);
-        }
-    }
+    // Blood, Flesh and Reinforced Skeleton (thrall-destroyed.js)
+    queueDestroyedThrall(masterActor, tokenDoc, { dismissed: !!options?.necroDismiss });
 
     // Thick Skin
     const thickSkinItem = masterActor.items.find(i => i.name === "Thick Skin" || i.slug === "thick-skin");
-    if (thickSkinItem && !window.SuppressThickSkin) {
-        if (window.NecroThrallThickSkinLock) return;
-        window.NecroThrallThickSkinLock = true;
-        setTimeout(() => { window.NecroThrallThickSkinLock = false; }, 2000);
+    if (thickSkinItem && !window.SuppressThickSkin && destroyedByNecromancer(tokenDoc) && thrallCounts("dismissThickSkin", !!options?.necroDismiss)) {
+        // Only the first thrall destroyed each round; outside combat, once per batch of thralls.
+        const round = game.combat?.started ? `${game.combat.id}-${game.combat.round}` : null;
+        if (round && masterActor.getFlag(MODULE, "thickSkinRound") === round) return;
+        if (!firstWithin(`thick-skin-${masterActor.uuid}-${round}`, 2000)) return;
 
-        const necroToken = masterActor.getActiveTokens()[0] || canvas.tokens.placeables.find(t => t.actor?.id === masterActor.id);
+        // The document: this GM may be viewing another level, where the token isn't drawn.
+        const necroToken = masterActor.getActiveTokens(false, true)[0] || tokenDoc.parent?.tokens.find(t => t.actorId === masterActor.id);
         if (!necroToken) return;
+        const center = necroToken.getCenterPoint();
 
         const spellDC = getSpellDC(masterActor);
-        if (game.combat) {
-            await masterActor.setFlag("necromancer-thrall-helper", "thickSkinRound", `${game.combat.id}-${game.combat.round}`);
+        if (round) await masterActor.setFlag(MODULE, "thickSkinRound", round);
+
+        if (!necroToken.object) {
+            // AoE Easy Resolve only finds targets on the viewed level, so name them for it.
+            const targetTokens = tokensWithin(necroToken, 5, t => t.actor.system?.details?.alliance !== "party"
+                && t.disposition !== CONST.TOKEN_DISPOSITIONS.FRIENDLY && t.actor.system?.attributes?.hp?.value > 0);
+            if (targetTokens.length) await postManualSaveCard({ actor: masterActor, spell: thickSkinItem, itemName: "Thick Skin", saveTypeLabel: "Fortitude", saveTypeSlug: "fortitude", saveDC: spellDC, targetTokens });
+            return;
         }
 
         await updateIfExists(thickSkinItem, {
@@ -758,15 +829,15 @@ Hooks.on("deleteToken", async (tokenDoc) => {
         window.aoeEasyResolveCache = { item: thickSkinItem, name: "Thick Skin", dc: spellDC, type: "fortitude", hazardDuration: null };
 
         const gridDist = canvas.scene?.grid?.distance || 5;
-        const emanationDistance = (((necroToken.document.width || 1) * gridDist) / 2) + 5;
+        const emanationDistance = (((necroToken.width || 1) * gridDist) / 2) + 5;
 
         await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{
             t: "circle",
             user: game.user.id,
             distance: emanationDistance,
             direction: 0,
-            x: necroToken.center.x,
-            y: necroToken.center.y,
+            x: center.x,
+            y: center.y,
             fillColor: effectColor(masterActor, "thickSkin", "#84cc16"),
             borderColor: zoneBorderColor(masterActor),
             flags: {
@@ -783,12 +854,12 @@ Hooks.on("deleteToken", async (tokenDoc) => {
 });
 
 Hooks.on("createChatMessage", async (message) => {
-    if (!game.user.isGM) return;
+    if (!isLeadGM()) return;
     const pf2eContext = message.flags?.pf2e?.context;
     if (!pf2eContext) return;
 
-    // Skeletal Lancer Reaction
-    if (pf2eContext.type === "attack-roll") {
+    // Skeletal Lancer Reaction (a reroll posts the same attack again)
+    if (pf2eContext.type === "attack-roll" && !pf2eContext.isReroll) {
         const speaker = message.speaker;
         let attackerToken = speaker?.token ? canvas.tokens.get(speaker.token) : null;
         if (!attackerToken && speaker?.actor) attackerToken = canvas.tokens.placeables.find(t => t.actor?.id === speaker.actor);
@@ -934,8 +1005,14 @@ Hooks.on("createItem", async (item, _options, userId) => {
     if (!actor.items.some(i => i.name === "Final Union" || i.slug === "final-union")) return;
 
     const slug = item.system.slug;
-    if (slug === "unconscious" || slug === "prone") {
-        setTimeout(async () => { await actor.items.find(i => i.id === item.id)?.delete(); }, 50);
+    // Only the prone that came with falling unconscious goes; being tripped still knocks them prone.
+    if (slug === "unconscious") {
+        setTimeout(async () => {
+            const proneIds = actor.items.filter(i => i.type === "condition" && i.system.slug === "prone" && i.flags?.pf2e?.grantedBy?.id === item.id).map(i => i.id);
+            await actor.items.get(item.id)?.delete();
+            const left = proneIds.filter(id => actor.items.has(id));
+            if (left.length) await actor.deleteEmbeddedDocuments("Item", left);
+        }, 50);
         return;
     }
 
@@ -968,7 +1045,7 @@ Hooks.on("createItem", async (item, _options, userId) => {
 });
 
 Hooks.on("updateActor", async (actor, changes) => {
-    if (!game.user.isGM) return;
+    if (!isLeadGM()) return;
 
     const hpChange = foundry.utils.getProperty(changes, "system.attributes.hp.value");
     if (hpChange === undefined) return;
@@ -982,11 +1059,12 @@ Hooks.on("updateActor", async (actor, changes) => {
 
     if (currentHp > 0) return;
 
-    const deadToken = actor.getActiveTokens()[0] || canvas.tokens.placeables.find(t => t.actor?.id === actor.id);
+    // Documents, not canvas tokens: the fight may be on a level this GM isn't viewing.
+    const deadToken = actor.getActiveTokens(false, true)[0];
     if (!deadToken) return;
 
     if (actor.items.some(i => i.getFlag("necromancer-thrall-helper", "isReanimatedFoe"))) {
-        await deadToken.document.delete();
+        await deadToken.delete();
         return createNecroCard({
             speaker: ChatMessage.getSpeaker({ actor }),
             flavor: `<strong>Reanimated Foe Destroyed</strong>`,
@@ -1014,7 +1092,7 @@ Hooks.on("updateActor", async (actor, changes) => {
         for (const storm of canvas.scene.regions.filter(r => r.getFlag("necromancer-thrall-helper", "stormRegionId"))) {
             const s = storm.shapes?.[0];
             if (s && Math.hypot(deadToken.center.x - s.x, deadToken.center.y - s.y) <= s.radiusX) {
-                stormMasterId = game.actors.find(a => a.items.some(i => i.name === "Dread Mosquito Storm"))?.id;
+                stormMasterId = storm.getFlag(MODULE, "masterId") ?? game.actors.find(a => a.items.some(i => i.name === "Dread Mosquito Storm"))?.id;
                 break;
             }
         }
@@ -1036,8 +1114,7 @@ Hooks.on("updateActor", async (actor, changes) => {
 
     // Standard Death Reactions
     if (actor.system?.details?.alliance === "party") return;
-    globalThis.NecroThrallHelper.lastDeathReaction = globalThis.NecroThrallHelper.lastDeathReaction || 0;
-    if (Date.now() - globalThis.NecroThrallHelper.lastDeathReaction < 5000) return;
+    if (!firstWithin(`death-${deadToken.uuid}`, 5000)) return;
 
     const traits = Array.from(actor.system?.traits?.value || []);
     const size = actor.system?.traits?.size?.value || actor.size || "med";
@@ -1045,11 +1122,9 @@ Hooks.on("updateActor", async (actor, changes) => {
     const isUndead = traits.some(t => typeof t === "string" && t.toLowerCase() === "undead");
     const hasBlood = !traits.includes("construct") && !traits.includes("elemental") && (!isUndead || findNecroEffect(actor, "infusedBlood"));
 
-    const necromancers = canvas.tokens.placeables.filter(t => t.actor && t.actor.items.some(i => i.slug === "inevitable-return" || i.name === "Inevitable Return" || i.slug === "blood-pool" || i.name === "Blood Pool"));
+    const necromancers = tokensWithin(deadToken, 30, t => t.actor.items.some(i => i.slug === "inevitable-return" || i.name === "Inevitable Return" || i.slug === "blood-pool" || i.name === "Blood Pool"));
 
     for (const necro of necromancers) {
-        if (getTokenDistance(necro, deadToken) > 30) continue;
-
         const nActor = necro.actor;
         const canReturn = isValidSize && nActor.items.some(i => i.slug === "inevitable-return" || i.name === "Inevitable Return");
         const canBlood = hasBlood && nActor.items.some(i => i.slug === "blood-pool" || i.name === "Blood Pool");
@@ -1060,7 +1135,6 @@ Hooks.on("updateActor", async (actor, changes) => {
         if (canBlood) btns += `<button type="button" class="blood-pool-spawn-btn" data-necro-id="${nActor.id}" data-target-id="${deadToken.id}" style="background: #3a0000; color: #f87171; border: 1px solid #b91c1c; padding: 5px 8px; border-radius: 4px; cursor: pointer; flex: 1; min-width: 130px;"><i class="fas fa-tint"></i> Blood Pool (${nActor.level || 1} HP)</button>`;
         btns += `</div>`;
 
-        globalThis.NecroThrallHelper.lastDeathReaction = Date.now();
         await createNecroCard({
             speaker: ChatMessage.getSpeaker({ actor: nActor }),
             flavor: `<strong>Death Reaction Triggered!</strong>`,
@@ -1072,9 +1146,6 @@ Hooks.on("updateActor", async (actor, changes) => {
 Hooks.on("necroHelperDamageApplied", async (actor, options) => {
     if (!game.user.isGM) return;
 
-    globalThis.NecroThrallHelper.lastBleedReaction = globalThis.NecroThrallHelper.lastBleedReaction || 0;
-    if (Date.now() - globalThis.NecroThrallHelper.lastBleedReaction < 5000) return;
-
     let isBleed = false;
     if (options.damage?.instances && Array.isArray(options.damage.instances)) {
         if (options.damage.instances.some(i => i.type === "bleed")) isBleed = true;
@@ -1085,18 +1156,17 @@ Hooks.on("necroHelperDamageApplied", async (actor, options) => {
     if (options.item?.system?.traits?.value?.includes("bleed")) isBleed = true;
     if (!isBleed) return;
 
-    const targetToken = options.token?.object || actor.getActiveTokens()[0];
+    const targetToken = toTokenDoc(options.token) ?? actor.getActiveTokens(false, true)[0];
     if (!targetToken?.actor) return;
 
     const traits = targetToken.actor.system?.traits?.value || [];
     const hasNoBlood = traits.includes("construct") || traits.includes("elemental") || (traits.includes("undead") && !findNecroEffect(targetToken.actor, "infusedBlood"));
     if (hasNoBlood) return;
 
-    const necros = canvas.tokens.placeables.filter(t => t.actor?.items.some(i => i.name === "Blood Pool" || i.slug === "blood-pool"));
+    const necros = tokensWithin(targetToken, 30, t => t.actor.items.some(i => i.name === "Blood Pool" || i.slug === "blood-pool"));
     for (const necroToken of necros) {
-        if (getTokenDistance(necroToken, targetToken) <= 30) {
+        if (firstWithin(`bleed-${necroToken.uuid}-${targetToken.uuid}`, 5000)) {
             const necroLevel = necroToken.actor.level || 1;
-            globalThis.NecroThrallHelper.lastBleedReaction = Date.now();
             await createNecroCard({
                 speaker: ChatMessage.getSpeaker({ actor: necroToken.actor }),
                 flavor: `<strong>Blood Pool Reaction Trigger!</strong>`,
@@ -1139,9 +1209,11 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
     const reactionUsed = message.getFlag("necromancer-thrall-helper", "reactionUsed");
     const isResolution = msgContent.includes("Resolution Summary") || aoeFlags.isResolution;
 
-    if (itemName === "Thick Skin" || itemName === "Recurring Nightmare") {
+    if (["Thick Skin", "Recurring Nightmare", "March of the Dead"].includes(itemName)) {
         $html.find(".roll-damage-btn").remove();
     }
+
+    if (reactionUsed) $html.find(".instinctual-creation-btn").prop("disabled", true).text("Thralls created");
 
     if (reactionUsed) {
         const labelColor = reactionUsed === "Inevitable Return" ? "#c084fc" : "#f87171";
@@ -1179,7 +1251,8 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
     }
 
     const isPerfectedAttacker = attackerToken?.document?.getFlag("necromancer-thrall-helper", "isPerfectedThrall") || (message.speaker?.alias || "").includes("Perfected");
-    if (isPerfectedAttacker && $html.find(".perfected-spawn-btn").length === 0) {
+    const isCriticalHit = pf2eContext?.type === "attack-roll" && pf2eContext?.outcome === "criticalSuccess";
+    if (isPerfectedAttacker && isCriticalHit && $html.find(".perfected-spawn-btn").length === 0) {
         const masterId = attackerToken?.document?.getFlag("necromancer-thrall-helper", "masterId") || attackerActor?.getFlag("necromancer-thrall-helper", "masterId") || game.user.character?.id || "";
         $html.find(".message-content").append(`<button type="button" class="perfected-spawn-btn" data-master-id="${masterId}" style="background: #3b0764; color: #d8b4fe; font-weight: bold; border: 1px solid #7e22ce; margin-top: 5px;"><i class="fas fa-ghost"></i> Sprout 4 Thralls</button>`);
     }
@@ -1262,7 +1335,11 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         }
     }
 
-    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
+    $html.find(".march-resolve-btn")
+        .on("mouseenter", (e) => showMarchPreview(game.actors.get(e.currentTarget.dataset.necroId)))
+        .on("mouseleave click", clearMarchPreview);
+
+    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .flesh-terrain-all-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
     $html.off("click", customBtns).on("click", customBtns, async (e) => {
         const $btn = $(e.currentTarget);
 
@@ -1305,7 +1382,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             const size = $btn.attr("data-size");
             const attacker = game.actors.get(necroActorId);
             const targetToken = canvas.tokens.get(targetId);
-            if (!attacker || !targetToken) return notify("warn", "Could not locate the Necromancer or the corpse.");
+            if (!attacker || !targetToken) return notify("warn", corpseMissingText(targetId));
             if (attacker.getFlag("necromancer-thrall-helper", `harvested_${targetId}`) || message.getFlag("necromancer-thrall-helper", "reactionUsed")) return notify("warn", "This corpse has already been harvested.");
             const presets = typeof getThrallPresets === "function" ? getThrallPresets(attacker) : [];
             if (presets.length === 0) return notify("warn", "No thrall presets found.");
@@ -1333,12 +1410,47 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             notify("info", "The corpse yields its thrall.");
         }
 
+        else if ($btn.is(".march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn")) {
+            e.preventDefault();
+            const necro = game.actors.get($btn.attr("data-necro-id"));
+            if (!necro?.isOwner) return notifyForce("warn", "You lack permission to command this Necromancer.");
+            if ($btn.hasClass("march-resolve-btn")) {
+                if (await resolveMarch(necro)) $btn.prop("disabled", true);
+            } else if ($btn.hasClass("instinctual-creation-btn")) {
+                if (message.getFlag(MODULE, "reactionUsed")) return notify("warn", "Instinctual Creation was already used for this initiative roll.");
+                summonThralls(necro, 2, {
+                    title: "Instinctual Creation", rangeFeet: 5, proliferation: false,
+                    onPlaced: () => {
+                        if (game.user.isGM) message.setFlag(MODULE, "reactionUsed", "Instinctual Creation");
+                        else game.socket.emit("module.necromancer-thrall-helper", { action: "lockDeathReaction", messageId: message.id, label: "Instinctual Creation" });
+                    }
+                });
+            } else {
+                const targetUuid = $btn.attr("data-target-uuid");
+                // Checked here as well: the GM's warning doesn't reach the player who clicked.
+                const target = fromUuidSync(targetUuid);
+                if (game.combat?.started && target?.getFlag(MODULE, "sanguineBleedRound") === `${game.combat.id}-${game.combat.round}`) return notify("warn", `Sanguine Mastery already bled ${target.name} this round.`);
+                $btn.prop("disabled", true);
+                if (game.user.isGM) await applySanguineBleed(targetUuid);
+                else game.socket.emit("module.necromancer-thrall-helper", { action: "sanguineBleed", targetUuid });
+            }
+        }
+
+        else if ($btn.hasClass("flesh-terrain-all-btn")) {
+            e.preventDefault();
+            const $each = $btn.closest(".message-content").find(".flesh-terrain-btn");
+            $btn.remove();
+            $each.each((_i, el) => el.click());
+        }
+
         else if ($btn.hasClass("flesh-terrain-btn")) {
             e.preventDefault();
             const tX = parseFloat($btn.attr("data-x")), tY = parseFloat($btn.attr("data-y")), tW = parseFloat($btn.attr("data-w")), tH = parseFloat($btn.attr("data-h")), masterActor = game.actors.get($btn.attr("data-master"));
             if (!canvas.scene || !masterActor) return;
             const gridSize = canvas.scene.grid.size, hazardId = foundry.utils.randomID();
-            const hazardResult = await executeHazard({ name: "Gory Remains", color: "#4b5563", shapes: [{ type: "rectangle", hole: false, x: tX, y: tY, width: tW * gridSize, height: tH * gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Gory Difficult Terrain", type: "modifyMovementCost", system: {} }], flags: { "necromancer-thrall-helper": { isFleshTerrain: true, hazardId } } }, { author: game.user.id, shape: { type: "r", width: tW * gridSize, height: tH * gridSize }, x: tX, y: tY, hidden: true, flags: { "necromancer-thrall-helper": { hazardId } } });
+            // The thrall's own level, which may not be the one this user is viewing.
+            const level = $btn.attr("data-level");
+            const hazardResult = await executeHazard({ name: "Gory Remains", ...(canvas.scene.levels?.has(level) ? { levels: [level] } : {}), color: "#4b5563", shapes: [{ type: "rectangle", hole: false, x: tX, y: tY, width: tW * gridSize, height: tH * gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Gory Difficult Terrain", type: "modifyMovementCost", system: {} }], flags: { "necromancer-thrall-helper": { isFleshTerrain: true, hazardId } } }, { author: game.user.id, shape: { type: "r", width: tW * gridSize, height: tH * gridSize }, x: tX, y: tY, hidden: true, flags: { "necromancer-thrall-helper": { hazardId } } });
             if (!hazardResult?.regionId) return notify("error", "Failed to place Gory Remains. Check GM socket.");
             await masterActor.createEmbeddedDocuments("Item", [await getNecroEffect("goryRemains", { flags: { "necromancer-thrall-helper": { isHazardTracker: true, hazardId, sceneId: canvas.scene.id } } })]);
             $btn.closest("div").html(`<p style="margin: 4px 0 0 0; text-align: center; color: #9ca3af; font-style: italic; font-size: 0.9em;"><i class="fas fa-check"></i> Gory Remains Placed</p>`);
@@ -1347,7 +1459,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         else if ($btn.hasClass("blood-pool-spawn-btn")) {
             e.preventDefault();
             const isBleed = $btn.attr("data-is-bleed") === "true", targetId = $btn.attr("data-target-id"), necroActor = game.actors.get($btn.attr("data-necro-id")), targetToken = canvas.tokens.get(targetId);
-            if (!necroActor || !targetToken || !canvas.scene) return;
+            if (!necroActor || !targetToken || !canvas.scene) return notify("warn", corpseMissingText(targetId));
             if (message.getFlag("necromancer-thrall-helper", "reactionUsed")) return notify("warn", "This reaction has already been used.");
             if (!isBleed && necroActor.getFlag("necromancer-thrall-helper", `harvested_${targetId}`)) return notify("warn", "This corpse has already been harvested.");
 
@@ -1384,19 +1496,9 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
                 }
 
                 const poolId = foundry.utils.randomID();
-                const regionData = { name: `Blood Pool (${necroActor.name})`, color: effectColor(necroActor, "bloodPool", "#990000"), shapes: [{ type: "rectangle", hole: false, x: snapped.x, y: snapped.y, width: gridSize, height: gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Blood Pool Absorption", type: "executeScript", system: { events: ["tokenEnter", "tokenTurnStart"], source: `if (event.data.token?.actor) globalThis.NecroThrallHelper?.handleBloodPoolTrigger(event.region, event.data.token);` } }], flags: { "necromancer-thrall-helper": { isBloodPool: true, poolId, masterId: necroActor.id, healValue: necroActor.level || 1 } } };
+                const regionData = { name: `Blood Pool (${necroActor.name})`, color: effectColor(necroActor, "bloodPool", "#990000"), shapes: [{ type: "rectangle", hole: false, x: snapped.x, y: snapped.y, width: gridSize, height: gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Blood Pool Absorption", type: "executeScript", system: { events: ["tokenEnter", "tokenTurnStart"], source: `if (event.data.token?.actor) globalThis.NecroThrallHelper?.handleBloodPoolTrigger(event.region, event.data.token);` } }], flags: { "necromancer-thrall-helper": { isBloodPool: true, poolId, masterId: necroActor.id, healValue: necroActor.level || 1, expiresAtWorldTime: game.time.worldTime + 60 } } };
                 const drawingData = { author: game.user.id, shape: { type: "e", width: gridSize, height: gridSize }, x: snapped.x, y: snapped.y, fillType: 1, fillColor: "#880000", fillAlpha: 0.5, strokeWidth: 2, strokeColor: "#ff0000", strokeAlpha: 0.8, text: "🩸 Blood Pool", fontSize: 16, textColor: "#ffffff", flags: { "necromancer-thrall-helper": { poolId } } };
-                const hazardResult = await executeHazard(regionData, drawingData);
-
-                setTimeout(async () => {
-                    if (game.user.isGM) {
-                        if (hazardResult?.regionId) await canvas.scene?.regions.get(hazardResult.regionId)?.delete();
-                        const dIds = canvas.scene?.drawings.filter(d => d.getFlag("necromancer-thrall-helper", "poolId") === poolId).map(d => d.id) || [];
-                        if (dIds.length) await canvas.scene?.deleteEmbeddedDocuments("Drawing", dIds);
-                    } else {
-                        game.socket.emit("module.necromancer-thrall-helper", { action: "deleteBloodPool", sceneId: canvas.scene?.id, regionId: hazardResult?.regionId, poolId });
-                    }
-                }, 60000);
+                await executeHazard(regionData, drawingData);
 
                 notify("info", "Blood Pool materialized on the battlefield.");
             };
@@ -1405,7 +1507,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 
         else if ($btn.hasClass("gore-spawn-btn")) {
             e.preventDefault();
-            const count = parseInt($btn.attr("data-count"), 10), targetToken = canvas.tokens.get($btn.attr("data-target-id")), attacker = game.user.character || canvas.tokens.controlled[0]?.actor;
+            const count = parseInt($btn.attr("data-count"), 10), targetToken = canvas.tokens.get($btn.attr("data-target-id")), attacker = game.actors.get($btn.attr("data-necro-id")) || game.user.character || canvas.tokens.controlled[0]?.actor;
             if (!attacker) return notify("warn", "No Necromancer found to command the thralls!");
             const presets = typeof getThrallPresets === "function" ? getThrallPresets(attacker) : [];
             if (presets.length === 0) return notify("warn", "No thrall presets found.");
@@ -1750,10 +1852,10 @@ Hooks.on("preDeleteToken", (tokenDoc, options) => {
 
 globalThis.NecroThrallHelper.handleBloodPoolTrigger = async (regionDoc, tokenObj) => {
     const actor = tokenObj.actor;
-    if (!actor || !actor.isOwner) return;
+    if (!actor || !promptUser(actor)?.isSelf) return;
 
     const alliance = actor.system?.details?.alliance || actor.alliance;
-    const isAlly = alliance === "party" || tokenObj.document.disposition === CONST.TOKEN_DISPOSITIONS.FRIENDLY;
+    const isAlly = alliance === "party" || toTokenDoc(tokenObj).disposition === CONST.TOKEN_DISPOSITIONS.FRIENDLY;
     if (!isAlly) return;
 
     const poolId = regionDoc.getFlag("necromancer-thrall-helper", "poolId");
@@ -2093,12 +2195,14 @@ Hooks.on("createToken", async (tokenDoc, _options, userId) => {
 
     if (!isCustomThrall && !isNativeSummon) return;
 
-    if (masterActor.items.some(i => i.name === "Thrall Teamwork")) {
-        const currentCombat = game.combat;
-        const currentRound = currentCombat ? `${currentCombat.id}-${currentCombat.round}` : "out-of-combat";
+    // Thrall Teamwork is part of the Reaper class feature, and answers Create Thrall only.
+    const hasTeamwork = masterActor.items.some(i => i.name === "Thrall Teamwork" || i.slug === "reaper" || i.name === "Reaper");
+    if (hasTeamwork && game.combat?.started && classifyThrallToken(tokenDoc) === "thrall") {
+        const currentRound = `${game.combat.id}-${game.combat.round}`;
         const lastUsed = masterActor.getFlag("necromancer-thrall-helper", "teamworkRound");
 
-        if (lastUsed !== currentRound) {
+        // Thralls of one cast arrive together, before the flag is saved.
+        if (lastUsed !== currentRound && firstWithin(`teamwork-${masterActor.uuid}-${currentRound}`, 5000)) {
             await masterActor.setFlag("necromancer-thrall-helper", "teamworkRound", currentRound);
             await createNecroCard({
                 speaker: ChatMessage.getSpeaker({ actor: masterActor }),
@@ -2326,17 +2430,40 @@ Hooks.on("preCreateToken", (tokenDoc, _data, _options, userId) => {
     }
 });
 
+// Instinctual Creation: offer the two thralls once initiative is rolled. The tracker rolls for a combatant
+// that is already there, the character sheet may add one with its initiative set.
+async function offerInstinctualCreation(combatant) {
+    const actor = combatant.actor;
+    if (!isLeadGM() || typeof combatant.initiative !== "number" || combatant.getFlag(MODULE, "instinctualCreation")) return;
+    if (!actor?.items.some(i => i.slug === "instinctual-creation" || i.name === "Instinctual Creation")) return;
+    if (!firstWithin(`instinctual-${combatant.uuid}`, 5000)) return;
+    await combatant.setFlag(MODULE, "instinctualCreation", true);
+    await createNecroCard({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        flavor: `<strong>Instinctual Creation</strong>`,
+        content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #2dd4bf;"><p style="margin: 0 0 8px 0;"><b>${actor.name}</b> is never caught without protection: create two thralls in spaces adjacent to you.</p><div style="text-align: center;"><button type="button" class="instinctual-creation-btn" data-necro-id="${actor.id}" style="background: #042f2e; color: #5eead4; border: 1px solid #0d9488; padding: 5px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-skull-crossbones"></i> Create 2 thralls</button></div></div>`
+    });
+}
+Hooks.on("createCombatant", (combatant) => offerInstinctualCreation(combatant));
+Hooks.on("updateCombatant", (combatant, changes) => {
+    if ("initiative" in changes) offerInstinctualCreation(combatant);
+});
+
 Hooks.on("pf2e.restForTheNight", async (actor) => {
-    const flagsToClear = ["consumeThrallUsed", "desperateRevivalUsed", "instantArmyUsed", "nightmareDestroyed", "nightmareSustainRound"];
+    const flagsToClear = ["consumeThrallUsed", "desperateRevivalUsed", "instantArmyUsed", "marchOfTheDeadUsed", "nightmareDestroyed", "nightmareSustainRound"];
     for (const flag of flagsToClear) {
         if (actor.getFlag("necromancer-thrall-helper", flag)) {
             await actor.unsetFlag("necromancer-thrall-helper", flag);
         }
     }
+    // One per corpse harvested or pool absorbed; they only matter until the fight is over.
+    for (const flag of Object.keys(actor.flags?.[MODULE] ?? {}).filter(f => /^(harvested|absorbed)_/.test(f))) {
+        await actor.unsetFlag(MODULE, flag);
+    }
 });
 
 Hooks.on("updateChatMessage", async (message, changes, options) => {
-    if (!game.user.isGM || options.necroHelperProcessed) return;
+    if (!isLeadGM() || options.necroHelperProcessed) return;
     const aoeFlags = message.flags?.["aoe-easy-resolve"];
     if (!aoeFlags) return;
 

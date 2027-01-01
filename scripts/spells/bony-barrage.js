@@ -19,6 +19,7 @@ export async function executeBonyBarrage({ actor, tokenDoc, event }) {
     const barrageSpell = await ensureNecroSpell(actor, {
         name: "Bony Barrage",
         img: "icons/magic/death/projectile-skull-flaming-green.webp",
+        useNativeDamage: true,
         systemData: {
             level: { value: spellRank },
             traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
@@ -28,9 +29,6 @@ export async function executeBonyBarrage({ actor, tokenDoc, event }) {
             damage: { "0": { formula: `${damageDice}d10`, type: "piercing" } }
         },
         aoeFlags: {
-            useCustomDamage: true,
-            customDamage: `${damageDice}d10`,
-            customDamageType: "piercing",
             useOverride: true,
             saveDC: exactDC,
             saveType: "reflex"
@@ -62,7 +60,8 @@ export async function executeBonyBarrage({ actor, tokenDoc, event }) {
                         dc: exactDC,
                         type: "reflex",
                         hazardDuration: null,
-                        originMessageId: null
+                        originMessageId: null,
+                        castLevel: spellRank
                     };
 
                     await globalThis.NecroThrallHelper.spawnOriginMarker(canvas.scene.id, {

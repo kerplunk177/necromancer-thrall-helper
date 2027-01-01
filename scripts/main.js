@@ -6,6 +6,7 @@ import { setupTransientEffectHooks } from "./system/transient-effects.js";
 import { resolveNecromancer, resolveNecromancerOrNotify, setupResolveHooks } from "./system/necro-resolve.js";
 import { setupHooks, repairWorldThrallArt } from "./system/thrall-manager.js";
 import { setupSocket } from "./system/socket.js";
+import { registerDismissSettings } from "./system/thrall-destroyed.js";
 import { checkBrowsePermissions } from "./system/permissions-notice.js";
 import { sweepEmptyRegions } from "./system/region-sweep.js";
 import { setupEffectColorHooks } from "./system/effect-colors.js";
@@ -136,6 +137,8 @@ Hooks.once("init", () => {
         default: true,
         onChange: () => syncTendrilReach()
     });
+
+    registerDismissSettings();
 
     game.settings.register("necromancer-thrall-helper", "showBoneFascinationIcon", {
         name: "Show Bone Fascination Icon on Thralls",

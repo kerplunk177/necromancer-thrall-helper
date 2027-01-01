@@ -19,6 +19,7 @@ export async function executeDeathlyScream({ actor, tokenDoc }) {
     const dsSpell = await ensureNecroSpell(actor, {
         name: "Deathly Scream",
         img: "icons/magic/death/undead-ghost-scream-teal.webp",
+        useNativeDamage: true,
         systemData: {
             level: { value: spellRank },
             traits: { value: ["necromancer", "uncommon", "auditory", "concentrate", "emotion", "fear", "focus", "mental"] },
@@ -28,9 +29,6 @@ export async function executeDeathlyScream({ actor, tokenDoc }) {
             damage: { "0": { formula: `${damageDice}d4`, type: "mental" } }
         },
         aoeFlags: {
-            useCustomDamage: true,
-            customDamage: `${damageDice}d4`,
-            customDamageType: "mental",
             useOverride: true,
             saveDC: exactDC,
             saveType: "will",
@@ -101,7 +99,8 @@ export async function executeDeathlyScream({ actor, tokenDoc }) {
                         saveDC: exactDC,
                         targetTokens: validTargets,
                         flavor: `<strong>Deathly Scream</strong>`,
-                        isBasicSave: true
+                        isBasicSave: true,
+                        extraAoeFlags: { castLevel: spellRank }
                     });
                 }
             },
