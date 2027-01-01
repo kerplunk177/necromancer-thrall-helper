@@ -102,11 +102,13 @@ Hooks.once("ready", async () => {
     if (!CONFIG.Actor.documentClass.prototype._necroHelperApplyDamageWrapped) {
         const originalApplyDamage = CONFIG.Actor.documentClass.prototype.applyDamage;
         CONFIG.Actor.documentClass.prototype.applyDamage = async function (options) {
-            const preHp = this.system?.attributes?.hp?.value || 0;
+            // Chat cards call this on a temporary clone of the actor, whose own HP never changes.
+            const actor = fromUuidSync(this.uuid) ?? this;
+            const preHp = actor.system?.attributes?.hp?.value || 0;
             const result = await originalApplyDamage.call(this, options);
-            const postHp = this.system?.attributes?.hp?.value || 0;
+            const postHp = actor.system?.attributes?.hp?.value || 0;
             const hpLost = preHp - postHp;
-            if (hpLost > 0) Hooks.callAll("necroHelperDamageApplied", this, options, hpLost);
+            if (hpLost > 0) Hooks.callAll("necroHelperDamageApplied", actor, options, hpLost);
             return result;
         };
         CONFIG.Actor.documentClass.prototype._necroHelperApplyDamageWrapped = true;
