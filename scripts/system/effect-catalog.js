@@ -352,10 +352,8 @@ export const NECRO_EFFECTS = {
                 slug: "effect-march-of-the-dead",
                 duration: { value: 1, unit: "rounds", expiry: "turn-start" },
                 description: { value: p("Overwhelmed by the dead: encumbered and slowed 1 until the start of the necromancer's next turn.") },
-                rules: [
-                    { key: "GrantItem", uuid: "Compendium.pf2e.conditionitems.Item.Encumbered", onDeleteActions: { grantee: "restrict" } },
-                    { key: "GrantItem", uuid: "Compendium.pf2e.conditionitems.Item.Slowed", onDeleteActions: { grantee: "restrict" } }
-                ],
+                // Encumbered and Slowed 1. In memory only: they go with the effect and leave a real slowed alone.
+                rules: ["D5mg6Tc7Jzrj6ro7", "xYTAsEpcJE1Ccni3"].map(id => ({ key: "GrantItem", inMemoryOnly: true, uuid: `Compendium.pf2e.conditionitems.Item.${id}` })),
                 context: ctx.originUuid ? { origin: { actor: ctx.originUuid, token: ctx.originToken ?? null, item: null, spellcasting: null, rollOptions: [] }, target: null, roll: null } : null
             }
         })

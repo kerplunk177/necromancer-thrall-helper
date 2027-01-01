@@ -1164,7 +1164,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
     const reactionUsed = message.getFlag("necromancer-thrall-helper", "reactionUsed");
     const isResolution = msgContent.includes("Resolution Summary") || aoeFlags.isResolution;
 
-    if (itemName === "Thick Skin" || itemName === "Recurring Nightmare") {
+    if (["Thick Skin", "Recurring Nightmare", "March of the Dead"].includes(itemName)) {
         $html.find(".roll-damage-btn").remove();
     }
 
