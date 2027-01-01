@@ -1395,8 +1395,11 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
                     }
                 });
             } else {
-                $btn.prop("disabled", true);
                 const targetUuid = $btn.attr("data-target-uuid");
+                // Checked here as well: the GM's warning doesn't reach the player who clicked.
+                const target = fromUuidSync(targetUuid);
+                if (game.combat?.started && target?.getFlag(MODULE, "sanguineBleedRound") === `${game.combat.id}-${game.combat.round}`) return notify("warn", `Sanguine Mastery already bled ${target.name} this round.`);
+                $btn.prop("disabled", true);
                 if (game.user.isGM) await applySanguineBleed(targetUuid);
                 else game.socket.emit("module.necromancer-thrall-helper", { action: "sanguineBleed", targetUuid });
             }
