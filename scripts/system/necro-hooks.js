@@ -40,6 +40,13 @@ const isLeadGM = () => game.users.activeGM?.isSelf ?? game.user.isGM;
 globalThis.NecroThrallHelper = globalThis.NecroThrallHelper || {};
 globalThis.NecroThrallHelper.declinedPools = globalThis.NecroThrallHelper.declinedPools || new Set();
 
+/** Why a death card's corpse can't be used: on a floor this user isn't viewing, or gone. */
+function corpseMissingText(tokenId) {
+    const corpse = canvas.scene?.tokens.get(tokenId);
+    const level = corpse && canvas.scene.levels?.get(corpse.level)?.name;
+    return level ? `${corpse.name} is on another level. Switch your view to "${level}" and try again.` : "Could not locate the Necromancer or the corpse.";
+}
+
 /** GM side of Sanguine Mastery. In combat a creature's bleed goes up this way only once per round. */
 async function applySanguineBleed(targetUuid) {
     const target = await fromUuid(targetUuid);
@@ -1344,7 +1351,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             const size = $btn.attr("data-size");
             const attacker = game.actors.get(necroActorId);
             const targetToken = canvas.tokens.get(targetId);
-            if (!attacker || !targetToken) return notify("warn", "Could not locate the Necromancer or the corpse.");
+            if (!attacker || !targetToken) return notify("warn", corpseMissingText(targetId));
             if (attacker.getFlag("necromancer-thrall-helper", `harvested_${targetId}`) || message.getFlag("necromancer-thrall-helper", "reactionUsed")) return notify("warn", "This corpse has already been harvested.");
             const presets = typeof getThrallPresets === "function" ? getThrallPresets(attacker) : [];
             if (presets.length === 0) return notify("warn", "No thrall presets found.");
@@ -1409,7 +1416,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         else if ($btn.hasClass("blood-pool-spawn-btn")) {
             e.preventDefault();
             const isBleed = $btn.attr("data-is-bleed") === "true", targetId = $btn.attr("data-target-id"), necroActor = game.actors.get($btn.attr("data-necro-id")), targetToken = canvas.tokens.get(targetId);
-            if (!necroActor || !targetToken || !canvas.scene) return;
+            if (!necroActor || !targetToken || !canvas.scene) return notify("warn", corpseMissingText(targetId));
             if (message.getFlag("necromancer-thrall-helper", "reactionUsed")) return notify("warn", "This reaction has already been used.");
             if (!isBleed && necroActor.getFlag("necromancer-thrall-helper", `harvested_${targetId}`)) return notify("warn", "This corpse has already been harvested.");
 
