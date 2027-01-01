@@ -22,7 +22,8 @@ import {
     buildNecroSpellData,
     classifyThrallToken,
     dismissAllEffectsForActor,
-    dismissAllThrallsForActor
+    dismissAllThrallsForActor,
+    postManualSaveCard
 } from "../spells/spell-helpers.js";
 import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "./necro-card.js";
@@ -764,11 +765,21 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
         if (round && masterActor.getFlag(MODULE, "thickSkinRound") === round) return;
         if (!firstWithin(`thick-skin-${masterActor.uuid}`, 2000)) return;
 
-        const necroToken = masterActor.getActiveTokens()[0] || canvas.tokens.placeables.find(t => t.actor?.id === masterActor.id);
+        // The document: this GM may be viewing another level, where the token isn't drawn.
+        const necroToken = masterActor.getActiveTokens(false, true)[0] || tokenDoc.parent?.tokens.find(t => t.actorId === masterActor.id);
         if (!necroToken) return;
+        const center = necroToken.getCenterPoint();
 
         const spellDC = getSpellDC(masterActor);
         if (round) await masterActor.setFlag(MODULE, "thickSkinRound", round);
+
+        if (!necroToken.object) {
+            // AoE Easy Resolve only finds targets on the viewed level, so name them for it.
+            const targetTokens = tokensWithin(necroToken, 5, t => t.actor.system?.details?.alliance !== "party"
+                && t.disposition !== CONST.TOKEN_DISPOSITIONS.FRIENDLY && t.actor.system?.attributes?.hp?.value > 0);
+            if (targetTokens.length) await postManualSaveCard({ actor: masterActor, spell: thickSkinItem, itemName: "Thick Skin", saveTypeLabel: "Fortitude", saveTypeSlug: "fortitude", saveDC: spellDC, targetTokens });
+            return;
+        }
 
         await updateIfExists(thickSkinItem, {
             "flags.aoe-easy-resolve": {
@@ -784,15 +795,15 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
         window.aoeEasyResolveCache = { item: thickSkinItem, name: "Thick Skin", dc: spellDC, type: "fortitude", hazardDuration: null };
 
         const gridDist = canvas.scene?.grid?.distance || 5;
-        const emanationDistance = (((necroToken.document.width || 1) * gridDist) / 2) + 5;
+        const emanationDistance = (((necroToken.width || 1) * gridDist) / 2) + 5;
 
         await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{
             t: "circle",
             user: game.user.id,
             distance: emanationDistance,
             direction: 0,
-            x: necroToken.center.x,
-            y: necroToken.center.y,
+            x: center.x,
+            y: center.y,
             fillColor: effectColor(masterActor, "thickSkin", "#84cc16"),
             borderColor: zoneBorderColor(masterActor),
             flags: {
