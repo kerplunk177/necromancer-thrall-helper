@@ -706,7 +706,7 @@ Hooks.on("canvasReady", (canvasObj) => {
  */
 const syncSanguineMastery = foundry.utils.debounce(async () => {
     const combat = game.combat;
-    if (!isLeadGM() || !combat?.started) return;
+    if (!isLeadGM() || !combat) return;
     for (const { token, actor } of combat.combatants) {
         const feat = actor?.items.find(i => i.slug === "sanguine-mastery" || i.name === "Sanguine Mastery");
         if (!feat || !token) continue;
@@ -721,6 +721,8 @@ for (const hook of ["createItem", "updateItem", "deleteItem"]) {
 }
 Hooks.on("updateToken", (_token, changes) => { if ("x" in changes || "y" in changes || "level" in changes) syncSanguineMastery(); });
 Hooks.on("updateActor", (_actor, changes) => { if (foundry.utils.hasProperty(changes, "system.attributes.hp.value")) syncSanguineMastery(); });
+// PF2e heals at the start of a turn, so the toggle has to be right before the combat starts.
+Hooks.on("createCombatant", () => syncSanguineMastery());
 // Not combatStart: that one only runs for the user who starts the combat.
 Hooks.on("updateCombat", (_combat, changes) => { if ("round" in changes || "turn" in changes) syncSanguineMastery(); });
 Hooks.on("deleteToken", () => syncSanguineMastery());
