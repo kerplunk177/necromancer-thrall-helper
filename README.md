@@ -45,7 +45,7 @@
 * Sanguine Transference: select a thrall within 60 feet and swap places with it.
 * March of the Dead: move your thralls, then press the button on the chat card. Every enemy next to three or more of them gets a Fortitude save, and a failure applies encumbered and slowed 1 until your next turn.
 * Instinctual Creation: when you roll initiative, a chat card offers your two adjacent thralls.
-* Become as Spirit and Sanguine Mastery: destroying a thrall gives you the resistance, or lets you pick an adjacent creature to bleed. Dismissing a thrall counts too; the GM can turn that off in the module settings, separately for these two, Blood healing and Flesh terrain.
+* Become as Spirit and Sanguine Mastery: destroying a thrall gives you the resistance, or lets you pick an adjacent creature to bleed. Dismissing a thrall counts too; the GM can turn that off in the module settings, separately for these two, Blood healing, Flesh terrain, Reinforced Skeleton and Thick Skin.
 * Refocus: regain 1 Focus Point, 2 if you destroy a thrall, or all of them with Grave Focus.
 
 **Token art**

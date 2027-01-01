@@ -33,6 +33,16 @@ const DISMISS_SETTINGS = [
         key: "dismissSanguineMastery",
         name: "Dismissing Thralls: Sanguine Mastery",
         hint: "Dismissing a thrall lets the necromancer make an adjacent creature bleed. Turn off if thralls shouldn't be dismissed just to add bleed damage for free."
+    },
+    {
+        key: "dismissReinforcedSkeleton",
+        name: "Dismissing Thralls: Reinforced Skeleton",
+        hint: "Dismissing a thrall raises the feat's Speed bonus to +10 feet for 1 round. Turn off if a necromancer shouldn't get the extra Speed every round just by dismissing a thrall."
+    },
+    {
+        key: "dismissThickSkin",
+        name: "Dismissing Thralls: Thick Skin",
+        hint: "Dismissing a thrall sets off the feat's burst, which can sicken enemies next to the necromancer. Turn off if that should take a real sacrifice, or if cleaning up thralls keeps calling for saves."
     }
 ];
 
@@ -42,8 +52,9 @@ export function registerDismissSettings() {
     }
 }
 
-/** The thralls that count for an ability: all of them, or without the dismissed ones when its setting is off. */
-const counting = (thralls, key) => game.settings.get(MODULE, key) ? thralls : thralls.filter(t => !t.dismissed);
+/** Does this destroyed or dismissed thrall count for the ability behind a setting? */
+export const thrallCounts = (key, dismissed) => !dismissed || game.settings.get(MODULE, key);
+const counting = (thralls, key) => thralls.filter(t => thrallCounts(key, t.dismissed));
 
 const hasItem = (actor, slug, name) => actor.items.some(i => i.slug === slug || i.name === name);
 
@@ -68,7 +79,7 @@ export async function resolveDestroyedThralls(master, thralls) {
     const blood = counting(thralls, "dismissHealsBlood"), flesh = counting(thralls, "dismissLeavesFlesh");
     if (blood.length && hasItem(master, "blood", "Blood")) await sanguineReturn(master, blood);
     if (flesh.length && hasItem(master, "flesh", "Flesh")) await goryRemainsCard(master, flesh);
-    if (master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
+    if (counting(thralls, "dismissReinforcedSkeleton").length && master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
         await refreshEffect(master, "reinforcedSkeleton");
     }
     const destroyed = thralls.filter(t => t.byNecromancer);

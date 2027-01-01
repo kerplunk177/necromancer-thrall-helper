@@ -28,7 +28,7 @@ import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "./necro-card.js";
 import { dramatisZoneFlag } from "./dramatis-art.js";
 import { applyConditionAtLeast, applyOrRaiseBleed, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
-import { queueDestroyedThrall } from "./thrall-destroyed.js";
+import { queueDestroyedThrall, thrallCounts } from "./thrall-destroyed.js";
 import { resolveMarch } from "../spells/march-of-the-dead.js";
 import { summonThralls } from "../spells/summon-thrall.js";
 
@@ -747,7 +747,7 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
 
     // Thick Skin
     const thickSkinItem = masterActor.items.find(i => i.name === "Thick Skin" || i.slug === "thick-skin");
-    if (thickSkinItem && !window.SuppressThickSkin) {
+    if (thickSkinItem && !window.SuppressThickSkin && thrallCounts("dismissThickSkin", !!options?.necroDismiss)) {
         if (window.NecroThrallThickSkinLock) return;
         window.NecroThrallThickSkinLock = true;
         setTimeout(() => { window.NecroThrallThickSkinLock = false; }, 2000);
