@@ -2131,7 +2131,8 @@ Hooks.on("createToken", async (tokenDoc, _options, userId) => {
         const currentRound = `${game.combat.id}-${game.combat.round}`;
         const lastUsed = masterActor.getFlag("necromancer-thrall-helper", "teamworkRound");
 
-        if (lastUsed !== currentRound) {
+        // Thralls of one cast arrive together, before the flag is saved.
+        if (lastUsed !== currentRound && firstWithin(`teamwork-${masterActor.uuid}-${currentRound}`, 5000)) {
             await masterActor.setFlag("necromancer-thrall-helper", "teamworkRound", currentRound);
             await createNecroCard({
                 speaker: ChatMessage.getSpeaker({ actor: masterActor }),
