@@ -1336,7 +1336,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         .on("mouseenter", (e) => showMarchPreview(game.actors.get(e.currentTarget.dataset.necroId)))
         .on("mouseleave click", clearMarchPreview);
 
-    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
+    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .flesh-terrain-all-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
     $html.off("click", customBtns).on("click", customBtns, async (e) => {
         const $btn = $(e.currentTarget);
 
@@ -1433,12 +1433,21 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             }
         }
 
+        else if ($btn.hasClass("flesh-terrain-all-btn")) {
+            e.preventDefault();
+            const $each = $btn.closest(".message-content").find(".flesh-terrain-btn");
+            $btn.remove();
+            $each.each((_i, el) => el.click());
+        }
+
         else if ($btn.hasClass("flesh-terrain-btn")) {
             e.preventDefault();
             const tX = parseFloat($btn.attr("data-x")), tY = parseFloat($btn.attr("data-y")), tW = parseFloat($btn.attr("data-w")), tH = parseFloat($btn.attr("data-h")), masterActor = game.actors.get($btn.attr("data-master"));
             if (!canvas.scene || !masterActor) return;
             const gridSize = canvas.scene.grid.size, hazardId = foundry.utils.randomID();
-            const hazardResult = await executeHazard({ name: "Gory Remains", color: "#4b5563", shapes: [{ type: "rectangle", hole: false, x: tX, y: tY, width: tW * gridSize, height: tH * gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Gory Difficult Terrain", type: "modifyMovementCost", system: {} }], flags: { "necromancer-thrall-helper": { isFleshTerrain: true, hazardId } } }, { author: game.user.id, shape: { type: "r", width: tW * gridSize, height: tH * gridSize }, x: tX, y: tY, hidden: true, flags: { "necromancer-thrall-helper": { hazardId } } });
+            // The thrall's own level, which may not be the one this user is viewing.
+            const level = $btn.attr("data-level");
+            const hazardResult = await executeHazard({ name: "Gory Remains", ...(canvas.scene.levels?.has(level) ? { levels: [level] } : {}), color: "#4b5563", shapes: [{ type: "rectangle", hole: false, x: tX, y: tY, width: tW * gridSize, height: tH * gridSize, rotation: 0 }], elevation: { bottom: -1000, top: 1000 }, behaviors: [{ name: "Gory Difficult Terrain", type: "modifyMovementCost", system: {} }], flags: { "necromancer-thrall-helper": { isFleshTerrain: true, hazardId } } }, { author: game.user.id, shape: { type: "r", width: tW * gridSize, height: tH * gridSize }, x: tX, y: tY, hidden: true, flags: { "necromancer-thrall-helper": { hazardId } } });
             if (!hazardResult?.regionId) return notify("error", "Failed to place Gory Remains. Check GM socket.");
             await masterActor.createEmbeddedDocuments("Item", [await getNecroEffect("goryRemains", { flags: { "necromancer-thrall-helper": { isHazardTracker: true, hazardId, sceneId: canvas.scene.id } } })]);
             $btn.closest("div").html(`<p style="margin: 4px 0 0 0; text-align: center; color: #9ca3af; font-style: italic; font-size: 0.9em;"><i class="fas fa-check"></i> Gory Remains Placed</p>`);

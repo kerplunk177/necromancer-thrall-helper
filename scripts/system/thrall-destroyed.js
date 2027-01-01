@@ -74,7 +74,7 @@ export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {
     }, COLLECT_MS);
     const byNecromancer = destroyedByNecromancer(tokenDoc);
     const neighbours = byNecromancer && hasItem(master, "sanguine-mastery", "Sanguine Mastery") ? bleedTargets(tokenDoc) : [];
-    batch.thralls.push({ dismissed, byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
+    batch.thralls.push({ dismissed, byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, level: tokenDoc.level ?? "", w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
 }
 
 export async function resolveDestroyedThralls(master, thralls) {
@@ -146,7 +146,8 @@ async function goryRemainsCard(master, thralls) {
     const intro = many
         ? `<b>${thralls.length} thralls</b> collapse into heaps of grotesque meat.`
         : `<b>${thralls[0].name}</b> collapses into a heap of grotesque meat.`;
-    const buttons = thralls.map(t => `<div style="text-align: center; margin-top: 4px;"><button type="button" class="flesh-terrain-btn" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-master="${master.id}" style="background: #1f2937; color: #d1d5db; border: 1px solid #4b5563; padding: 4px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-spider"></i> Leave Gory Remains${many ? `: ${t.name}` : ""}</button></div>`).join("");
+    const buttons = thralls.map(t => `<div style="text-align: center; margin-top: 4px;"><button type="button" class="flesh-terrain-btn" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-level="${t.level}" data-master="${master.id}" style="background: #1f2937; color: #d1d5db; border: 1px solid #4b5563; padding: 4px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-spider"></i> Leave Gory Remains${many ? `: ${t.name}` : ""}</button></div>`).join("")
+        + (many ? `<div style="text-align: center; margin-top: 4px;"><button type="button" class="flesh-terrain-all-btn" style="background: #374151; color: #f3f4f6; border: 1px solid #6b7280; padding: 4px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-spider"></i> Leave them all</button></div>` : "");
     await createNecroCard({
         speaker: ChatMessage.getSpeaker({ actor: master }),
         flavor: `<strong>Flesh Fascination</strong>`,
