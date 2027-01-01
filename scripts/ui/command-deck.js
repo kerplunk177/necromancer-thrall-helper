@@ -8,6 +8,7 @@ import { findNecroEffect } from "../system/effect-catalog.js";
 import { peekDramatisLook } from "../system/dramatis-art.js";
 import { openDefaultLookDialog, openNecroSettingsDialog, openSpellcastingCheckDialog, applyDeckUiSizes } from "./deck-dialogs.js";
 import { bindHeaderSpellButtons, THRALL_ACTIONS } from "../spells/index.js";
+import { clearMarchPreview } from "../spells/march-of-the-dead.js";
 import { DMG_COLORS, DMG_ICONS } from "../system/dmg-palette.js";
 import {
     actorHasSpiritFascination,
@@ -202,6 +203,7 @@ export class ThrallCommandDeck extends HandlebarsApplicationMixin(ApplicationV2)
         window.removeEventListener("resize", this._onWindowResize);
         this._rosterObserver?.disconnect();
         this._clearRadiusPreview();
+        clearMarchPreview();
         clearTimeout(this._stripTimer);
         cancelAnimationFrame(this._layoutRaf);
         return super.close(options);

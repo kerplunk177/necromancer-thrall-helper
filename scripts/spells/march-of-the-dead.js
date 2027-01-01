@@ -94,6 +94,7 @@ export async function resolveMarch(actor) {
 }
 
 export function bindMarchButton(deck, html) {
+    clearMarchPreview(); // a redrawn deck never gets the old button's mouseleave
     const button = html.querySelector(".march-btn");
     button?.addEventListener("mouseenter", () => showMarchPreview(game.actors.get(deck.necroId)));
     button?.addEventListener("mouseleave", clearMarchPreview);
