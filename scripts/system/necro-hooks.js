@@ -700,6 +700,30 @@ Hooks.on("canvasReady", (canvasObj) => {
     for (const region of canvasObj?.scene?.regions ?? []) expireZoneLater(region);
 });
 
+/**
+ * Sanguine Mastery: in combat, PF2e's fast healing toggle follows whether an enemy within 30 feet of the
+ * necromancer is bleeding. PF2e reads it at the start of the necromancer's turn.
+ */
+const syncSanguineMastery = foundry.utils.debounce(async () => {
+    const combat = game.combat;
+    if (!isLeadGM() || !combat?.started) return;
+    for (const { token, actor } of combat.combatants) {
+        const feat = actor?.items.find(i => i.slug === "sanguine-mastery" || i.name === "Sanguine Mastery");
+        if (!feat || !token) continue;
+        const bleeding = tokensWithin(token, 30, t => t.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE
+            && t.actor.system?.attributes?.hp?.value > 0
+            && t.actor.itemTypes.condition.some(c => c.system.persistent?.damageType === "bleed")).length > 0;
+        if (actor.getRollOptions(["all"]).includes("sanguine-mastery") !== bleeding) await actor.toggleRollOption("all", "sanguine-mastery", feat.id, bleeding);
+    }
+}, 200);
+for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(hook, (item) => { if (item.type === "condition" && item.system.persistent) syncSanguineMastery(); });
+}
+Hooks.on("updateToken", (_token, changes) => { if ("x" in changes || "y" in changes || "level" in changes) syncSanguineMastery(); });
+Hooks.on("updateActor", (_actor, changes) => { if (foundry.utils.hasProperty(changes, "system.attributes.hp.value")) syncSanguineMastery(); });
+Hooks.on("combatStart", () => syncSanguineMastery());
+Hooks.on("deleteToken", () => syncSanguineMastery());
+
 /** Blood Pools last 1 minute of game time (10 rounds), however long the table takes to play it. */
 Hooks.on("updateWorldTime", (worldTime) => {
     if (!isLeadGM()) return;
