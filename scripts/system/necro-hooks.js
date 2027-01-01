@@ -748,17 +748,16 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
     // Thick Skin
     const thickSkinItem = masterActor.items.find(i => i.name === "Thick Skin" || i.slug === "thick-skin");
     if (thickSkinItem && !window.SuppressThickSkin && thrallCounts("dismissThickSkin", !!options?.necroDismiss)) {
-        if (window.NecroThrallThickSkinLock) return;
-        window.NecroThrallThickSkinLock = true;
-        setTimeout(() => { window.NecroThrallThickSkinLock = false; }, 2000);
+        // Only the first thrall destroyed each round; outside combat, once per batch of thralls.
+        const round = game.combat?.started ? `${game.combat.id}-${game.combat.round}` : null;
+        if (round && masterActor.getFlag(MODULE, "thickSkinRound") === round) return;
+        if (!firstWithin(`thick-skin-${masterActor.uuid}`, 2000)) return;
 
         const necroToken = masterActor.getActiveTokens()[0] || canvas.tokens.placeables.find(t => t.actor?.id === masterActor.id);
         if (!necroToken) return;
 
         const spellDC = getSpellDC(masterActor);
-        if (game.combat) {
-            await masterActor.setFlag("necromancer-thrall-helper", "thickSkinRound", `${game.combat.id}-${game.combat.round}`);
-        }
+        if (round) await masterActor.setFlag(MODULE, "thickSkinRound", round);
 
         await updateIfExists(thickSkinItem, {
             "flags.aoe-easy-resolve": {
