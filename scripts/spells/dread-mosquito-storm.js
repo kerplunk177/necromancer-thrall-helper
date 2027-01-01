@@ -142,7 +142,7 @@ export function bindDreadMosquitoButtons(deck, html) {
                         system: { events: ["tokenTurnStart", "tokenEnter"], source: behaviorSource }
                     }],
                     flags: {
-                        "necromancer-thrall-helper": { stormRegionId: regionId, isArmed: false },
+                        "necromancer-thrall-helper": { stormRegionId: regionId, masterId: actor.id, isArmed: false },
                         "aoe-easy-resolve": {
                             isAoERegion: true,
                             originItemUuid: dmsSpell.uuid,
