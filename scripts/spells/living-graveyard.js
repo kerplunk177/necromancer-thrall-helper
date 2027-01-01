@@ -154,7 +154,7 @@ export function bindLivingGraveyardButtons(deck, html) {
                 const actor = game.actors.get(deck.necroId) || game.user.character;
                 if (!actor) { deck._isPlacingGraveyard = false; return; }
 
-                const spell = actor.items.find(i => i.name === "Living Graveyard");
+                const spell = actor.items.find(i => i.type === "spell" && i.name === "Living Graveyard");
                 if (!spell) { deck._isPlacingGraveyard = false; return notify("warn", "Living Graveyard spell not found on your sheet."); }
 
                 const currentFocus = actor.system?.resources?.focus?.value || 0;

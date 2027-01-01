@@ -1,7 +1,7 @@
 import { createSpawnBatch } from "../system/socket.js";
 import { notify, placementHint } from "../system/notify.js";
 import { buildTendrilEffect, noteZoneVisibility, getZoneConfig } from "../system/tendril-zone.js";
-import { getSpellDC, getOrImportActor, applyCustomVisuals, createRangeIndicator, attachGhostHUD, buildNecroSpellData } from "./spell-helpers.js";
+import { getSpellDC, getOrImportActor, applyCustomVisuals, createRangeIndicator, attachGhostHUD, ensureNecroSpell } from "./spell-helpers.js";
 import { buildThrallStrikeData } from "./thrall-strike.js";
 import { attachZoneArt } from "../system/dramatis-art.js";
 
@@ -25,37 +25,32 @@ export function bindBloodyTendrilsButton(deck, html) {
 
         await actor.update({ "system.resources.focus.value": currentFocus - 1 });
 
-        const spellRank = Math.ceil(actor.level / 2);
+        const spellRank = Math.max(3, Math.ceil(actor.level / 2));
         const diceCount = 1 + Math.floor(Math.max(0, spellRank - 3) / 3);
         const exactDC = getSpellDC(actor);
 
-        let tendrilsSpell = actor.items.find(i => ["spell", "feat", "action"].includes(i.type) && (i.name.toLowerCase().includes("bloody tendrils") || i.system?.slug?.includes("bloody-tendrils")));
-        const spellSystemData = {
-            level: { value: spellRank },
-            traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
-            tradition: { value: "divine" },
-            defense: { save: { statistic: "reflex", basic: true, dc: { value: exactDC } } },
-            damage: { "0": { formula: `${diceCount}d12`, type: "bludgeoning" } }
-        };
-
-        if (!tendrilsSpell) {
-            const created = await actor.createEmbeddedDocuments("Item", [await buildNecroSpellData("Bloody Tendrils", "icons/skills/wounds/blood-spurt-spray-red.webp", spellSystemData)]);
-            tendrilsSpell = created[0];
-        } else {
-            await tendrilsSpell.update({ system: spellSystemData });
-        }
-
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "ignoreAoE", true);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "rules", [
-            { context: "tokenTurnEnd", outcome: "always", promptSave: true, alliance: "enemy" },
-            { context: "turnEnd", outcome: "always", promptSave: true, alliance: "enemy" }
-        ]);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "useCustomDamage", true);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "customDamage", `${diceCount}d12`);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "customDamageType", "bludgeoning");
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "useOverride", true);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "saveDC", exactDC);
-        await tendrilsSpell.setFlag("aoe-easy-resolve", "saveType", "reflex");
+        const tendrilsSpell = await ensureNecroSpell(actor, {
+            name: "Bloody Tendrils",
+            img: "icons/skills/wounds/blood-spurt-spray-red.webp",
+            useNativeDamage: true,
+            systemData: {
+                level: { value: spellRank },
+                traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
+                tradition: { value: "divine" },
+                defense: { save: { statistic: "reflex", basic: true, dc: { value: exactDC } } },
+                damage: { "0": { formula: `${diceCount}d12`, type: "bludgeoning" } }
+            },
+            aoeFlags: {
+                ignoreAoE: true,
+                rules: [
+                    { context: "tokenTurnEnd", outcome: "always", promptSave: true, alliance: "enemy" },
+                    { context: "turnEnd", outcome: "always", promptSave: true, alliance: "enemy" }
+                ],
+                useOverride: true,
+                saveDC: exactDC,
+                saveType: "reflex"
+            }
+        });
 
         const batch = createSpawnBatch();
         let currentSpawnIndex = 0;

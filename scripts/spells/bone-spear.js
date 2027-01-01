@@ -12,6 +12,7 @@ export async function executeBoneSpear({ actor, tokenDoc, event }) {
     const spearSpell = await ensureNecroSpell(actor, {
         name: "Bone Spear",
         img: "icons/commodities/bones/tooth-spiked-brown.webp",
+        useNativeDamage: true,
         systemData: {
             level: { value: spellRank },
             traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
@@ -21,9 +22,6 @@ export async function executeBoneSpear({ actor, tokenDoc, event }) {
             damage: { "0": { formula: `${damageDice}d6`, type: "piercing" } }
         },
         aoeFlags: {
-            useCustomDamage: true,
-            customDamage: `${damageDice}d6`,
-            customDamageType: "piercing",
             useOverride: true,
             saveDC: exactDC,
             saveType: "reflex",
@@ -57,7 +55,8 @@ export async function executeBoneSpear({ actor, tokenDoc, event }) {
                         dc: exactDC,
                         type: "reflex",
                         hazardDuration: null,
-                        originMessageId: null
+                        originMessageId: null,
+                        castLevel: spellRank
                     };
 
                     await globalThis.NecroThrallHelper.spawnOriginMarker(canvas.scene.id, {

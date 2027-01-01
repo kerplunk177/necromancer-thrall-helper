@@ -1,6 +1,6 @@
 import { executeDelete, executeHazard } from "../system/socket.js";
 import { notify, placementHint } from "../system/notify.js";
-import { getSpellDC, getTokenDistance, snapTopLeft, buildNecroSpellData } from "./spell-helpers.js";
+import { getSpellDC, getTokenDistance, snapTopLeft, ensureNecroSpell } from "./spell-helpers.js";
 import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "../system/necro-card.js";
 import { applyDramatisLook, dramatisZoneFlag, attachZoneArt } from "../system/dramatis-art.js";
@@ -142,29 +142,24 @@ export async function executeZombieHorde({ deck, actor, tokenDoc }) {
     const diceCount = spellRank;
     const exactDC = getSpellDC(actor);
 
-    let zhSpell = actor.items.find(i => ["spell", "feat", "action"].includes(i.type) && i.name === "Zombie Horde");
-    const spellSystemData = {
-        level: { value: spellRank },
-        traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
-        tradition: { value: "divine" },
-        defense: { save: { statistic: "fortitude", basic: true, dc: { value: exactDC } } },
-        damage: { "0": { formula: `${diceCount}d4`, type: "bludgeoning" } }
-    };
-
-    if (!zhSpell) {
-        const created = await actor.createEmbeddedDocuments("Item", [await buildNecroSpellData("Zombie Horde", "systems/pf2e/icons/spells/animate-dead.webp", spellSystemData)]);
-        zhSpell = created[0];
-    } else {
-        await zhSpell.update({ system: spellSystemData });
-    }
-
-    await zhSpell.setFlag("aoe-easy-resolve", "ignoreAoE", true);
-    await zhSpell.setFlag("aoe-easy-resolve", "useCustomDamage", true);
-    await zhSpell.setFlag("aoe-easy-resolve", "customDamage", `${diceCount}d4`);
-    await zhSpell.setFlag("aoe-easy-resolve", "customDamageType", "bludgeoning");
-    await zhSpell.setFlag("aoe-easy-resolve", "useOverride", true);
-    await zhSpell.setFlag("aoe-easy-resolve", "saveDC", exactDC);
-    await zhSpell.setFlag("aoe-easy-resolve", "saveType", "fortitude");
+    const zhSpell = await ensureNecroSpell(actor, {
+        name: "Zombie Horde",
+        img: "systems/pf2e/icons/spells/animate-dead.webp",
+        useNativeDamage: true,
+        systemData: {
+            level: { value: spellRank },
+            traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "uncommon"] },
+            tradition: { value: "divine" },
+            defense: { save: { statistic: "fortitude", basic: true, dc: { value: exactDC } } },
+            damage: { "0": { formula: `${diceCount}d4`, type: "bludgeoning" } }
+        },
+        aoeFlags: {
+            ignoreAoE: true,
+            useOverride: true,
+            saveDC: exactDC,
+            saveType: "fortitude"
+        }
+    });
 
     new NecroDialog({
         title: "Zombie Horde",

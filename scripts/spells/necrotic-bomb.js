@@ -11,6 +11,7 @@ export async function executeNecroticBomb({ actor, tokenDoc }) {
     const bombSpell = await ensureNecroSpell(actor, {
         name: "Necrotic Bomb",
         img: "icons/magic/death/projectile-skull-flaming-green.webp",
+        useNativeDamage: true,
         systemData: {
             level: { value: bombRank },
             traits: { value: ["necromancer", "manipulate", "concentrate", "focus", "void"] },
@@ -21,14 +22,11 @@ export async function executeNecroticBomb({ actor, tokenDoc }) {
             damage: { "0": { formula: `${bombRank}d12`, type: "void" } }
         },
         aoeFlags: {
-            customDamage: `${bombRank}d12`,
-            customDamageType: "void",
             useOverride: true,
             saveDC: exactDC,
             saveType: "fortitude",
             allyBaseEffect: "standard",
             enemyBaseEffect: "standard",
-            useCustomDamage: true,
             provideTemplate: false
         }
     });
@@ -59,7 +57,8 @@ export async function executeNecroticBomb({ actor, tokenDoc }) {
                         dc: exactDC,
                         type: "fortitude",
                         hazardDuration: null,
-                        originMessageId: null
+                        originMessageId: null,
+                        castLevel: bombRank
                     };
 
                     await globalThis.NecroThrallHelper.spawnOriginMarker(canvas.scene.id, {
