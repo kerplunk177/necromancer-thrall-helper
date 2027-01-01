@@ -8,7 +8,8 @@ import { createNecroCard } from "../system/necro-card.js";
 
 /**
  * Pick identities and place `count` thralls. `proliferation`: a Puppeteer's extra thrall, which comes
- * with casting Create Thrall and not with other ways to get thralls. `onPlaced` runs once all are placed.
+ * with casting Create Thrall and not with other ways to get thralls. `onPlaced` runs once they are placed, also when
+ * a player sends fewer with Enter.
  */
 export function summonThralls(actor, count, { title = "Summoning Ritual", rangeFeet = 30, proliferation = true, onPlaced = null } = {}) {
     const hasPuppeteer = actor.items.some(i =>
@@ -65,6 +66,12 @@ export function summonThralls(actor, count, { title = "Summoning Ritual", rangeF
                     }
 
                     const batch = createSpawnBatch();
+                    const send = batch.finish;
+                    batch.finish = async () => {
+                        const sent = await send();
+                        if (currentSpawnIndex > 0 && (game.user.isGM || sent?.approved?.length)) onPlaced?.();
+                        return sent;
+                    };
                     let proliferationAnnounced = false;
                     let currentSpawnIndex = 0;
                     const producedIds = new Set();
@@ -170,9 +177,8 @@ export function summonThralls(actor, count, { title = "Summoning Ritual", rangeF
                             canvas.stage.once("pointerdown", interactionHandler);
                         } else {
                             cleanUp();
-                            const sent = batch.finish();
+                            batch.finish();
                             notify("info", "All summons placed.");
-                            if (onPlaced && (game.user.isGM || (await sent)?.approved?.length)) onPlaced();
                         }
                     };
 
