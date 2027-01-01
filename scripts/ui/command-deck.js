@@ -56,6 +56,7 @@ const DECK_ACTIONS = [
     { id: "song-of-the-soul", label: "Song of the Soul", has: "hasSongOfTheSoul", range: 30, focus: true },
     { id: "bind-heroic-spirit", label: "Bind Heroic Spirit", has: "hasBindHeroicSpirit", range: 30, focus: true },
     { id: "reanimate-foe", label: "Reanimate Foe", has: "hasReanimateFoe", range: 30, focus: true },
+    { id: "sanguine-transference", label: "Sanguine Transference", has: "hasSanguineTransference", range: 60, focus: true },
     { id: "bone-burst", label: "Bone Burst", has: "hasBoneBurst", range: 30 },
     { id: "amalgamate", label: "Amalgamate", has: "hasAmalgamate", range: 30 },
     { id: "consume-thrall", label: "Consume Thrall", has: "hasPuppeteer", range: 30 }
@@ -366,6 +367,9 @@ export class ThrallCommandDeck extends HandlebarsApplicationMixin(ApplicationV2)
             hasBlossomingGore: hasSpell("Blossoming Gore"),
             activeGoreCount: activeGores.length,
             hasInstantArmy: hasSpell("Instant Army"),
+            hasSanguineTransference: hasSpell("Sanguine Transference"),
+            hasMarchOfTheDead: hasSpell("March of the Dead"),
+            marchOfTheDeadUsed: actor?.getFlag("necromancer-thrall-helper", "marchOfTheDeadUsed") || false,
             instantArmyUsed: actor?.getFlag("necromancer-thrall-helper", "instantArmyUsed") || false
         };
 
@@ -467,7 +471,8 @@ export class ThrallCommandDeck extends HandlebarsApplicationMixin(ApplicationV2)
             ] },
             { title: "Empower", color: "#f0abfc", buttons: [
                 c.hasPerfectedThrall && spellBtn("Perfected Thrall", "conjure-perfected-btn", "fa-crown", { spell: "Perfected Thrall", focus: true }),
-                c.hasConglomerateOfLimbs && spellBtn("Conglom.", "conjure-conglom-btn", "fa-hand-paper", { spell: "Conglomerate of Limbs", tip: "Conglomerate of Limbs", focus: true })
+                c.hasConglomerateOfLimbs && spellBtn("Conglom.", "conjure-conglom-btn", "fa-hand-paper", { spell: "Conglomerate of Limbs", tip: "Conglomerate of Limbs", focus: true }),
+                c.hasMarchOfTheDead && spellBtn("March of the Dead", "march-btn", "fa-shoe-prints", { tip: "March of the Dead (once per day)", used: c.marchOfTheDeadUsed ? "March of the Dead was already used today." : "" })
             ] },
             { title: "Zones & hazards", color: "#fb7185", buttons: [
                 c.hasBloodyTendrils && spellBtn("Bloody Tendrils", "conjure-tendrils-btn", "fa-biohazard", { spell: "Bloody Tendrils", focus: true }),
@@ -483,7 +488,8 @@ export class ThrallCommandDeck extends HandlebarsApplicationMixin(ApplicationV2)
             { title: "Other", color: "#fbbf24", buttons: [
                 c.hasCollateralReinforcement && spellBtn("Collateral Reinforcement", "collateral-btn", "fa-shield-alt"),
                 c.hasReclaimPower && spellBtn("Reclaim Power", "reclaim-btn", "fa-heart-crack"),
-                c.hasBodyShield && spellBtn("Body Shield", "body-shield-btn", "fa-shield-virus")
+                c.hasBodyShield && spellBtn("Body Shield", "body-shield-btn", "fa-shield-virus"),
+                c.maxFocus > 0 && spellBtn("Refocus", "refocus-btn", "fa-book-skull", { tip: "Refocus (10 minutes). Destroying a thrall regains 2 Focus Points", used: currentFP >= maxFocus ? "Your focus pool is already full." : "" })
             ] }
         ];
         context.spellSections = sections.map(sec => ({ ...sec, buttons: sec.buttons.filter(Boolean) })).filter(sec => sec.buttons.length);

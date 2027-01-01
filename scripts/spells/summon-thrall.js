@@ -6,189 +6,197 @@ import { attachGhostHUD, buildOwnerMap } from "./spell-helpers.js";
 import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "../system/necro-card.js";
 
+/**
+ * Pick identities and place `count` thralls. `proliferation`: a Puppeteer's extra thrall, which comes
+ * with casting Create Thrall and not with other ways to get thralls.
+ */
+export function summonThralls(actor, count, { title = "Summoning Ritual", rangeFeet = 30, proliferation = true } = {}) {
+    const hasPuppeteer = actor.items.some(i =>
+        i.name?.toLowerCase().includes("puppeteer") ||
+        i.system?.slug?.includes("puppeteer") ||
+        i.system?.slug?.includes("thrall-proliferation")
+    ) || getFatalMethodName(actor)?.toLowerCase().includes("puppeteer");
+
+    const currentCombat = game.combat;
+    const combatRoundKey = currentCombat ? `${currentCombat.id}-${currentCombat.round}` : null;
+    const lastUsedRound = actor.getFlag("necromancer-thrall-helper", "proliferationRound");
+    const applyProliferation = proliferation && hasPuppeteer && (!currentCombat || lastUsedRound !== combatRoundKey);
+
+    if (applyProliferation) count += 1;
+
+    const presets = getThrallPresets(actor);
+    const optionsHtml = buildPresetOptions(actor, presets);
+
+    let formHtml = `<form><p>Select the identities for your summons:</p>`;
+    for (let i = 0; i < count; i++) {
+        formHtml += `
+            <div class="form-group">
+                <label>Summon ${i + 1}:</label>
+                <div class="form-fields">
+                    <select id="preset-selector-${i}">${optionsHtml}</select>
+                </div>
+            </div>`;
+    }
+    formHtml += `</form>`;
+
+    new NecroDialog({
+        title,
+        content: formHtml,
+        buttons: {
+            summon: {
+                icon: '<i class="fas fa-magic"></i>',
+                label: "Summon",
+                callback: async (dialogHtml) => {
+                    const dialogForm = dialogHtml[0];
+                    const selections = [];
+                    const selectedUnique = new Set();
+
+                    for (let i = 0; i < count; i++) {
+                        const val = dialogForm.querySelector(`#preset-selector-${i}`).value;
+                        const preset = presets.find(p => p.id === val);
+                        if (preset && preset.isUnique) {
+                            if (selectedUnique.has(val)) {
+                                notify("error", `Summoning Ritual Failed: ${preset.name} is unique and cannot be summoned multiple times.`);
+                                return;
+                            }
+                            selectedUnique.add(val);
+                        }
+                        selections.push(val);
+                    }
+
+                    const batch = createSpawnBatch();
+                    let proliferationAnnounced = false;
+                    let currentSpawnIndex = 0;
+                    const producedIds = new Set();
+
+                    placementHint(`Click the canvas to place Summon ${currentSpawnIndex + 1}. Right-click or Esc undoes the last one; Enter sends early.`);
+                    document.body.style.cursor = "crosshair";
+                    canvas.app.view.style.cursor = "crosshair";
+
+                    const necroTokens = actor.getActiveTokens();
+                    let rangeIndicator = null;
+                    if (necroTokens.length > 0) {
+                        const masterToken = necroTokens[0];
+                        // The ring is measured from the token's center, so "adjacent" needs half a square more.
+                        const ringFeet = rangeFeet > 5 ? rangeFeet : rangeFeet + canvas.scene.grid.distance / 2;
+                        const rangeInPixels = (ringFeet / canvas.scene.grid.distance) * canvas.grid.size;
+                        rangeIndicator = new PIXI.Graphics();
+                        rangeIndicator.beginFill(effectColorNum(actor, "rangeRing", "#22c55e"), 0.08);
+                        rangeIndicator.lineStyle(3, effectColorNum(actor, "rangeRing", "#22c55e"), 0.5);
+                        rangeIndicator.drawCircle(masterToken.center.x, masterToken.center.y, rangeInPixels);
+                        rangeIndicator.endFill();
+                        rangeIndicator.zIndex = 998;
+                        canvas.tokens.addChild(rangeIndicator);
+                    }
+
+                    const gridSize = canvas.grid.size;
+                    const ghost = new PIXI.Graphics();
+                    ghost.beginFill(0x33ff33, 0.3);
+                    ghost.lineStyle(2, 0x33ff33, 0.8);
+                    ghost.drawRect(0, 0, gridSize, gridSize);
+                    ghost.endFill();
+                    ghost.zIndex = 1000;
+                    ghost.position.set(-1000, -1000);
+                    canvas.tokens.addChild(ghost);
+
+                    const masterCenter = necroTokens.length > 0 ? necroTokens[0].center : null;
+                    const updateHUD = attachGhostHUD(ghost, { necroCenter: masterCenter, maxRange: rangeFeet, getCountText: () => `Thrall ${currentSpawnIndex + 1} / ${count}` });
+                    const updateGhost = (event) => {
+                        const position = event.data.getLocalPosition(canvas.app.stage);
+                        const snapped = canvas.grid.getTopLeftPoint ? canvas.grid.getTopLeftPoint(position) : position;
+                        ghost.position.set(snapped.x, snapped.y);
+                        updateHUD(snapped.x, snapped.y);
+                    };
+
+                    canvas.stage.on("pointermove", updateGhost);
+
+                    const cleanUp = () => {
+                        document.body.style.cursor = "";
+                        canvas.app.view.style.cursor = "";
+                        canvas.stage.off("pointermove", updateGhost);
+                        ghost.destroy();
+                        if (rangeIndicator) rangeIndicator.destroy();
+                    };
+
+                    const interactionHandler = async (event) => {
+                        if (event.data.button !== 0 && event.data.button !== 2) {
+                            canvas.stage.once("pointerdown", interactionHandler);
+                            return;
+                        }
+                        if (event.data.button === 2) {
+                            if (batch.undo()) {
+                                currentSpawnIndex--;
+                                placementHint(`Place Summon ${currentSpawnIndex + 1}. Right-click or Esc undoes the last one; Enter sends early.`);
+                                canvas.stage.once("pointerdown", interactionHandler);
+                                return;
+                            }
+                            batch.cancel();
+                            notify("info", "Summoning cancelled.");
+                            cleanUp();
+                            return;
+                        }
+
+                        const position = event.data.getLocalPosition(canvas.app.stage);
+                        const snapped = canvas.grid.getTopLeftPoint ? canvas.grid.getTopLeftPoint(position) : position;
+
+                        const presetId = selections[currentSpawnIndex];
+                        const basePayload = await prepareThrallPayload(actor, presetId, { excludeIds: batchExcludeIds(presets, selections, currentSpawnIndex, producedIds) });
+                        if (!basePayload) { batch.finish(); cleanUp(); return; }
+                        producedIds.add(payloadPresetId(basePayload));
+
+                        const finalPayload = foundry.utils.mergeObject(basePayload, {
+                            x: snapped.x,
+                            y: snapped.y,
+                            delta: { ownership: buildOwnerMap(actor) }
+                        });
+
+                        if (currentSpawnIndex === 0 && applyProliferation && !proliferationAnnounced) {
+                            proliferationAnnounced = true;
+                            if (combatRoundKey) {
+                                await actor.setFlag("necromancer-thrall-helper", "proliferationRound", combatRoundKey);
+                            }
+                            await createNecroCard({
+                                speaker: ChatMessage.getSpeaker({ actor }),
+                                content: `<p><strong>Thrall Proliferation!</strong><br><b>${actor.name}</b> twists the magic to spawn an additional thrall this round.</p>`
+                            });
+                        }
+
+                        currentSpawnIndex++;
+                        notify("info", `Summon ${currentSpawnIndex} placed.`);
+                        batch.add(finalPayload);
+
+                        if (currentSpawnIndex < count) {
+                            placementHint(`Place Summon ${currentSpawnIndex + 1}.`);
+                            canvas.stage.once("pointerdown", interactionHandler);
+                        } else {
+                            cleanUp();
+                            batch.finish();
+                            notify("info", "All summons placed.");
+                        }
+                    };
+
+                    batch.bindKeys({
+                        onUndo: () => { currentSpawnIndex--; placementHint(`Place Summon ${currentSpawnIndex + 1}.`); },
+                        onCancel: () => { canvas.stage.off("pointerdown", interactionHandler); cleanUp(); },
+                        onFinish: () => { canvas.stage.off("pointerdown", interactionHandler); cleanUp(); }
+                    });
+                    canvas.stage.once("pointerdown", interactionHandler);
+                }
+            },
+            cancel: { icon: '<i class="fas fa-times"></i>', label: "Cancel" }
+        },
+        default: "summon",
+        render: (dialogHtml) => bindUniqueSlotFiltering(dialogHtml[0], presets, "select[id^='preset-selector-']")
+    }).render(true);
+}
+
 export function bindSummonThrallButtons(deck, html) {
     // 1. Standard Create Thrall Buttons (Spawn 1 / 2 / 3 / 4)
     html.querySelectorAll(".spawn-btn").forEach(btn => {
-        btn.addEventListener("click", async (e) => {
-            let count = parseInt(e.currentTarget.dataset.count, 10);
+        btn.addEventListener("click", (e) => {
             const actor = game.actors.get(deck.necroId) || game.user.character;
             if (!actor) return notify("warn", "No Necromancer found! Please assign a character to your user.");
-
-            const hasPuppeteer = actor.items.some(i =>
-                i.name?.toLowerCase().includes("puppeteer") ||
-                i.system?.slug?.includes("puppeteer") ||
-                i.system?.slug?.includes("thrall-proliferation")
-            ) || getFatalMethodName(actor)?.toLowerCase().includes("puppeteer");
-
-            const currentCombat = game.combat;
-            const combatRoundKey = currentCombat ? `${currentCombat.id}-${currentCombat.round}` : null;
-            const lastUsedRound = actor.getFlag("necromancer-thrall-helper", "proliferationRound");
-            const applyProliferation = hasPuppeteer && (!currentCombat || lastUsedRound !== combatRoundKey);
-
-            if (applyProliferation) count += 1;
-
-            const presets = getThrallPresets(actor);
-            const optionsHtml = buildPresetOptions(actor, presets);
-
-            let formHtml = `<form><p>Select the identities for your summons:</p>`;
-            for (let i = 0; i < count; i++) {
-                formHtml += `
-                    <div class="form-group">
-                        <label>Summon ${i + 1}:</label>
-                        <div class="form-fields">
-                            <select id="preset-selector-${i}">${optionsHtml}</select>
-                        </div>
-                    </div>`;
-            }
-            formHtml += `</form>`;
-
-            new NecroDialog({
-                title: "Summoning Ritual",
-                content: formHtml,
-                buttons: {
-                    summon: {
-                        icon: '<i class="fas fa-magic"></i>',
-                        label: "Summon",
-                        callback: async (dialogHtml) => {
-                            const dialogForm = dialogHtml[0];
-                            const selections = [];
-                            const selectedUnique = new Set();
-
-                            for (let i = 0; i < count; i++) {
-                                const val = dialogForm.querySelector(`#preset-selector-${i}`).value;
-                                const preset = presets.find(p => p.id === val);
-                                if (preset && preset.isUnique) {
-                                    if (selectedUnique.has(val)) {
-                                        notify("error", `Summoning Ritual Failed: ${preset.name} is unique and cannot be summoned multiple times.`);
-                                        return;
-                                    }
-                                    selectedUnique.add(val);
-                                }
-                                selections.push(val);
-                            }
-
-                            const batch = createSpawnBatch();
-                            let proliferationAnnounced = false;
-                            let currentSpawnIndex = 0;
-                            const producedIds = new Set();
-
-                            placementHint(`Click the canvas to place Summon ${currentSpawnIndex + 1}. Right-click or Esc undoes the last one; Enter sends early.`);
-                            document.body.style.cursor = "crosshair";
-                            canvas.app.view.style.cursor = "crosshair";
-
-                            const necroTokens = actor.getActiveTokens();
-                            let rangeIndicator = null;
-                            if (necroTokens.length > 0) {
-                                const masterToken = necroTokens[0];
-                                const rangeInPixels = (30 / canvas.scene.grid.distance) * canvas.grid.size;
-                                rangeIndicator = new PIXI.Graphics();
-                                rangeIndicator.beginFill(effectColorNum(actor, "rangeRing", "#22c55e"), 0.08);
-                                rangeIndicator.lineStyle(3, effectColorNum(actor, "rangeRing", "#22c55e"), 0.5);
-                                rangeIndicator.drawCircle(masterToken.center.x, masterToken.center.y, rangeInPixels);
-                                rangeIndicator.endFill();
-                                rangeIndicator.zIndex = 998;
-                                canvas.tokens.addChild(rangeIndicator);
-                            }
-
-                            const gridSize = canvas.grid.size;
-                            const ghost = new PIXI.Graphics();
-                            ghost.beginFill(0x33ff33, 0.3);
-                            ghost.lineStyle(2, 0x33ff33, 0.8);
-                            ghost.drawRect(0, 0, gridSize, gridSize);
-                            ghost.endFill();
-                            ghost.zIndex = 1000;
-                            ghost.position.set(-1000, -1000);
-                            canvas.tokens.addChild(ghost);
-
-                            const masterCenter = necroTokens.length > 0 ? necroTokens[0].center : null;
-                            const updateHUD = attachGhostHUD(ghost, { necroCenter: masterCenter, maxRange: 30, getCountText: () => `Thrall ${currentSpawnIndex + 1} / ${count}` });
-                            const updateGhost = (event) => {
-                                const position = event.data.getLocalPosition(canvas.app.stage);
-                                const snapped = canvas.grid.getTopLeftPoint ? canvas.grid.getTopLeftPoint(position) : position;
-                                ghost.position.set(snapped.x, snapped.y);
-                                updateHUD(snapped.x, snapped.y);
-                            };
-
-                            canvas.stage.on("pointermove", updateGhost);
-
-                            const cleanUp = () => {
-                                document.body.style.cursor = "";
-                                canvas.app.view.style.cursor = "";
-                                canvas.stage.off("pointermove", updateGhost);
-                                ghost.destroy();
-                                if (rangeIndicator) rangeIndicator.destroy();
-                            };
-
-                            const interactionHandler = async (event) => {
-                                if (event.data.button !== 0 && event.data.button !== 2) {
-                                    canvas.stage.once("pointerdown", interactionHandler);
-                                    return;
-                                }
-                                if (event.data.button === 2) {
-                                    if (batch.undo()) {
-                                        currentSpawnIndex--;
-                                        placementHint(`Place Summon ${currentSpawnIndex + 1}. Right-click or Esc undoes the last one; Enter sends early.`);
-                                        canvas.stage.once("pointerdown", interactionHandler);
-                                        return;
-                                    }
-                                    batch.cancel();
-                                    notify("info", "Summoning cancelled.");
-                                    cleanUp();
-                                    return;
-                                }
-
-                                const position = event.data.getLocalPosition(canvas.app.stage);
-                                const snapped = canvas.grid.getTopLeftPoint ? canvas.grid.getTopLeftPoint(position) : position;
-
-                                const presetId = selections[currentSpawnIndex];
-                                const basePayload = await prepareThrallPayload(actor, presetId, { excludeIds: batchExcludeIds(presets, selections, currentSpawnIndex, producedIds) });
-                                if (!basePayload) { batch.finish(); cleanUp(); return; }
-                                producedIds.add(payloadPresetId(basePayload));
-
-                                const finalPayload = foundry.utils.mergeObject(basePayload, {
-                                    x: snapped.x,
-                                    y: snapped.y,
-                                    delta: { ownership: buildOwnerMap(actor) }
-                                });
-
-                                if (currentSpawnIndex === 0 && applyProliferation && !proliferationAnnounced) {
-                                    proliferationAnnounced = true;
-                                    if (combatRoundKey) {
-                                        await actor.setFlag("necromancer-thrall-helper", "proliferationRound", combatRoundKey);
-                                    }
-                                    await createNecroCard({
-                                        speaker: ChatMessage.getSpeaker({ actor }),
-                                        content: `<p><strong>Thrall Proliferation!</strong><br><b>${actor.name}</b> twists the magic to spawn an additional thrall this round.</p>`
-                                    });
-                                }
-
-                                currentSpawnIndex++;
-                                notify("info", `Summon ${currentSpawnIndex} placed.`);
-                                batch.add(finalPayload);
-
-                                if (currentSpawnIndex < count) {
-                                    placementHint(`Place Summon ${currentSpawnIndex + 1}.`);
-                                    canvas.stage.once("pointerdown", interactionHandler);
-                                } else {
-                                    cleanUp();
-                                    batch.finish();
-                                    notify("info", "All summons placed.");
-                                }
-                            };
-
-                            batch.bindKeys({
-                                onUndo: () => { currentSpawnIndex--; placementHint(`Place Summon ${currentSpawnIndex + 1}.`); },
-                                onCancel: () => { canvas.stage.off("pointerdown", interactionHandler); cleanUp(); },
-                                onFinish: () => { canvas.stage.off("pointerdown", interactionHandler); cleanUp(); }
-                            });
-                            canvas.stage.once("pointerdown", interactionHandler);
-                        }
-                    },
-                    cancel: { icon: '<i class="fas fa-times"></i>', label: "Cancel" }
-                },
-                default: "summon",
-                render: (dialogHtml) => bindUniqueSlotFiltering(dialogHtml[0], presets, "select[id^='preset-selector-']")
-            }).render(true);
+            summonThralls(actor, parseInt(e.currentTarget.dataset.count, 10));
         });
     });
 

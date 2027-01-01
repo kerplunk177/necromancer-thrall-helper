@@ -27,8 +27,10 @@ import {
 import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "./necro-card.js";
 import { dramatisZoneFlag } from "./dramatis-art.js";
-import { applyConditionAtLeast, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
+import { applyConditionAtLeast, applyOrRaiseBleed, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
 import { queueDestroyedThrall } from "./thrall-destroyed.js";
+import { resolveMarch } from "../spells/march-of-the-dead.js";
+import { summonThralls } from "../spells/summon-thrall.js";
 
 const MODULE = "necromancer-thrall-helper";
 /** World-changing reactions run on one GM only; with two GMs connected they would happen twice. */
@@ -36,6 +38,18 @@ const isLeadGM = () => game.users.activeGM?.isSelf ?? game.user.isGM;
 
 globalThis.NecroThrallHelper = globalThis.NecroThrallHelper || {};
 globalThis.NecroThrallHelper.declinedPools = globalThis.NecroThrallHelper.declinedPools || new Set();
+
+/** GM side of Sanguine Mastery. In combat a creature's bleed goes up this way only once per round. */
+async function applySanguineBleed(targetUuid) {
+    const target = await fromUuid(targetUuid);
+    if (!target?.actor) return;
+    if (game.combat?.started) {
+        const round = `${game.combat.id}-${game.combat.round}`;
+        if (target.getFlag(MODULE, "sanguineBleedRound") === round) return notify("warn", `Sanguine Mastery already bled ${target.name} this round.`);
+        await target.setFlag(MODULE, "sanguineBleedRound", round);
+    }
+    await applyOrRaiseBleed(target.actor);
+}
 
 Hooks.once("ready", async () => {
     game.socket.on("module.necromancer-thrall-helper", async (data) => {
@@ -62,6 +76,7 @@ Hooks.once("ready", async () => {
             if (data.drawingIds?.length) await scene.deleteEmbeddedDocuments("Drawing", data.drawingIds.filter(id => scene.drawings.has(id))).catch(() => {});
             if (data.templateIds?.length) await scene.deleteEmbeddedDocuments("MeasuredTemplate", data.templateIds.filter(id => scene.templates.has(id))).catch(() => {});
         }
+        if (data.action === "sanguineBleed") await applySanguineBleed(data.targetUuid);
         if (data.action === "addCondition") {
             const targetActor = await fromUuid(data.actorUuid);
             if (targetActor) await targetActor.createEmbeddedDocuments("Item", [data.itemData]).catch(() => {});
@@ -321,6 +336,26 @@ Hooks.once("ready", async () => {
                     const cond = dos === "failure" ? "grabbed" : "restrained";
                     try { if (typeof token.actor.increaseCondition === "function") await token.actor.increaseCondition(cond); } catch (e) {}
                     pushReceipt(tokenId, token, `<span style="color: #cc0000; font-weight: bold;">Snared by limbs! (${cond.charAt(0).toUpperCase() + cond.slice(1)})</span>`, "Conglomerate Grab");
+                }
+                targetData.hasApplied = true;
+            }
+        }
+
+        if (originName.includes("March of the Dead")) {
+            const caster = payload.originItem?.actor ?? payload.caster ?? null;
+            const originToken = caster?.getActiveTokens?.(false, true)[0]?.uuid ?? null;
+            for (const [tokenId, targetData] of Object.entries(payload.targets)) {
+                if (targetData.hasApplied) continue;
+                const token = canvas.tokens.get(tokenId);
+                const dos = targetData.degreeOfSuccess;
+                if (!token?.actor || !dos) continue;
+                if (dos === "failure" || dos === "criticalFailure") {
+                    if (!findNecroEffect(token.actor, "marchOfTheDead")) {
+                        await token.actor.createEmbeddedDocuments("Item", [await getNecroEffect("marchOfTheDead", {}, { originUuid: caster?.uuid, originToken })]);
+                    }
+                    pushReceipt(tokenId, token, `<span style="color: #a855f7; font-weight: bold;">Overwhelmed! (Encumbered, Slowed 1)</span>`, "March of the Dead");
+                } else {
+                    pushReceipt(tokenId, token, `<span style="color: #4ade80; font-weight: bold;">Holds against the horde!</span>`, "Resisted");
                 }
                 targetData.hasApplied = true;
             }
@@ -687,7 +722,7 @@ Hooks.on("preCreateChatMessage", (message) => {
     message.updateSource({ speaker: ChatMessage.getSpeaker({ actor, token: actor.getActiveTokens(false, true)[0] }) });
 });
 
-Hooks.on("deleteToken", async (tokenDoc) => {
+Hooks.on("deleteToken", async (tokenDoc, options) => {
     if (!game.users.activeGM?.isSelf) return;
 
     if (tokenDoc.getFlag("necromancer-thrall-helper", "isRecurringNightmare")) {
@@ -708,7 +743,7 @@ Hooks.on("deleteToken", async (tokenDoc) => {
     if (!masterActor) return;
 
     // Blood, Flesh and Reinforced Skeleton (thrall-destroyed.js)
-    queueDestroyedThrall(masterActor, tokenDoc);
+    queueDestroyedThrall(masterActor, tokenDoc, { dismissed: !!options?.necroDismiss });
 
     // Thick Skin
     const thickSkinItem = masterActor.items.find(i => i.name === "Thick Skin" || i.slug === "thick-skin");
@@ -1243,7 +1278,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         }
     }
 
-    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
+    const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
     $html.off("click", customBtns).on("click", customBtns, async (e) => {
         const $btn = $(e.currentTarget);
 
@@ -1312,6 +1347,22 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             if (!basePayload) return;
             executeSpawn(foundry.utils.mergeObject(basePayload, { x: targetToken.x, y: targetToken.y, elevation: targetToken.document?.elevation || 0, delta: { ownership: { [game.user.id]: 3 }, system: { traits: { size: { value: size } } } } }), canvas.scene.id, { corpse: { tokenId: targetToken.id, sceneId: canvas.scene.id, name: targetToken.name } }).catch(() => notify("error", "Failed to materialize the corpse thrall."));
             notify("info", "The corpse yields its thrall.");
+        }
+
+        else if ($btn.is(".march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn")) {
+            e.preventDefault();
+            const necro = game.actors.get($btn.attr("data-necro-id"));
+            if (!necro?.isOwner) return notifyForce("warn", "You lack permission to command this Necromancer.");
+            if ($btn.hasClass("march-resolve-btn")) {
+                if (await resolveMarch(necro)) $btn.prop("disabled", true);
+            } else if ($btn.hasClass("instinctual-creation-btn")) {
+                summonThralls(necro, 2, { title: "Instinctual Creation", rangeFeet: 5, proliferation: false });
+            } else {
+                $btn.prop("disabled", true);
+                const targetUuid = $btn.attr("data-target-uuid");
+                if (game.user.isGM) await applySanguineBleed(targetUuid);
+                else game.socket.emit("module.necromancer-thrall-helper", { action: "sanguineBleed", targetUuid });
+            }
         }
 
         else if ($btn.hasClass("flesh-terrain-btn")) {
@@ -2298,8 +2349,27 @@ Hooks.on("preCreateToken", (tokenDoc, _data, _options, userId) => {
     }
 });
 
+// Instinctual Creation: offer the two thralls once initiative is rolled. The tracker rolls for a combatant
+// that is already there, the character sheet may add one with its initiative set.
+async function offerInstinctualCreation(combatant) {
+    const actor = combatant.actor;
+    if (!isLeadGM() || typeof combatant.initiative !== "number" || combatant.getFlag(MODULE, "instinctualCreation")) return;
+    if (!actor?.items.some(i => i.slug === "instinctual-creation" || i.name === "Instinctual Creation")) return;
+    if (!firstWithin(`instinctual-${combatant.uuid}`, 5000)) return;
+    await combatant.setFlag(MODULE, "instinctualCreation", true);
+    await createNecroCard({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        flavor: `<strong>Instinctual Creation</strong>`,
+        content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #2dd4bf;"><p style="margin: 0 0 8px 0;"><b>${actor.name}</b> is never caught without protection: create two thralls in spaces adjacent to you.</p><div style="text-align: center;"><button type="button" class="instinctual-creation-btn" data-necro-id="${actor.id}" style="background: #042f2e; color: #5eead4; border: 1px solid #0d9488; padding: 5px 8px; border-radius: 4px; cursor: pointer;"><i class="fas fa-skull-crossbones"></i> Create 2 thralls</button></div></div>`
+    });
+}
+Hooks.on("createCombatant", (combatant) => offerInstinctualCreation(combatant));
+Hooks.on("updateCombatant", (combatant, changes) => {
+    if ("initiative" in changes) offerInstinctualCreation(combatant);
+});
+
 Hooks.on("pf2e.restForTheNight", async (actor) => {
-    const flagsToClear = ["consumeThrallUsed", "desperateRevivalUsed", "instantArmyUsed", "nightmareDestroyed", "nightmareSustainRound"];
+    const flagsToClear = ["consumeThrallUsed", "desperateRevivalUsed", "instantArmyUsed", "marchOfTheDeadUsed", "nightmareDestroyed", "nightmareSustainRound"];
     for (const flag of flagsToClear) {
         if (actor.getFlag("necromancer-thrall-helper", flag)) {
             await actor.unsetFlag("necromancer-thrall-helper", flag);

@@ -41,6 +41,13 @@
 
 ![Default Thrall Look for the Bloody Tendril, with the Default Art choice and the Zone Appearance options](content/default-look-tendril.webp)
 
+**More feats in the deck** (each shows up only if your necromancer has it)
+* Sanguine Transference: select a thrall within 60 feet and swap places with it.
+* March of the Dead: move your thralls, then press the button on the chat card. Every enemy next to three or more of them gets a Fortitude save, and a failure applies encumbered and slowed 1 until your next turn.
+* Instinctual Creation: when you roll initiative, a chat card offers your two adjacent thralls.
+* Become as Spirit and Sanguine Mastery: destroying a thrall gives you the resistance, or lets you pick an adjacent creature to bleed. Dismissing a thrall doesn't count as destroying it for these two.
+* Refocus: regain 1 Focus Point, 2 if you destroy a thrall, or all of them with Grave Focus.
+
 **Token art**
 * Wildcard art: any image path can be a pattern such as `path/to/art/thrall-*.webp`; one matching file is picked at random each time a thrall is summoned.
   Wildcard art works for every player, including those without file-browser permission: the GM's client resolves the pattern when approving the summon. On older versions, give the Player role "Use File Browser" in Configure Permissions.

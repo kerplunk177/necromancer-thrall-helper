@@ -37,11 +37,28 @@ export async function applyPersistentDamage(actor, formula, damageType, dc = 15)
     }]);
 }
 
+/** A damage formula raised by a flat amount: "10" to "11", "2d6" to "2d6 + 1", "2d6 + 1" to "2d6 + 2". */
+export function raiseFormula(formula, amount = 1) {
+    const text = String(formula).trim();
+    if (/^\d+$/.test(text)) return String(Number(text) + amount);
+    const flat = text.match(/^(.*\S)\s*\+\s*(\d+)$/);
+    return flat ? `${flat[1]} + ${Number(flat[2]) + amount}` : `${text} + ${amount}`;
+}
+
+/** Sanguine Mastery: 1 persistent bleed, or 1 more when the creature is already bleeding. */
+export async function applyOrRaiseBleed(actor) {
+    const bleeds = (actor.itemTypes?.condition ?? []).filter(c => c.system.persistent?.damageType === "bleed");
+    const strongest = bleeds.sort((a, b) => (b.system.persistent.expectedValue ?? 0) - (a.system.persistent.expectedValue ?? 0))[0];
+    if (!strongest) return applyPersistentDamage(actor, 1, "bleed");
+    return strongest.update({ "system.persistent.formula": raiseFormula(strongest.system.persistent.formula) });
+}
+
 /** Distance in feet between two tokens, also when one is on a level this client isn't viewing. */
 export function tokenDocDistance(tokenA, tokenB) {
     const a = toTokenDoc(tokenA), b = toTokenDoc(tokenB);
     if (!a || !b) return 999;
-    if (a.object && b.object) return getTokenDistance(a.object, b.object);
+    const drawn = (doc) => doc.object && !doc.object.destroyed; // a deleted token's object may be gone already
+    if (drawn(a) && drawn(b)) return getTokenDistance(a.object, b.object);
     const scene = a.parent ?? canvas.scene;
     const size = scene?.grid?.size || 100, feet = scene?.grid?.distance || 5;
     const gap = (p, pLen, q, qLen) => Math.ceil(Math.max(q - (p + pLen * size), p - (q + qLen * size), 0) / size);

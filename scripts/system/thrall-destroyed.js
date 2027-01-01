@@ -1,5 +1,6 @@
 import { getNecroEffect, findNecroEffects } from "./effect-catalog.js";
 import { createNecroCard } from "./necro-card.js";
+import { tokensWithin } from "./rules-helpers.js";
 
 /*
  * What a necromancer gets when thralls are destroyed. One ability can destroy several at once (Reclaim
@@ -11,8 +12,8 @@ const pending = new Map(); // master actor uuid -> { master, thralls, timer }
 
 const hasItem = (actor, slug, name) => actor.items.some(i => i.slug === slug || i.name === name);
 
-/** Active GM: note a destroyed thrall. */
-export function queueDestroyedThrall(master, tokenDoc) {
+/** Active GM: note a destroyed thrall. `dismissed`: its owner sent it away, so it wasn't destroyed by an ability. */
+export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {}) {
     let batch = pending.get(master.uuid);
     if (!batch) pending.set(master.uuid, batch = { master, thralls: [] });
     // Some abilities delete their thralls one by one: wait until no more are falling.
@@ -22,7 +23,10 @@ export function queueDestroyedThrall(master, tokenDoc) {
         resolveDestroyedThralls(batch.master, batch.thralls)
             .catch(err => console.error("Necromancer Thrall Helper | Thrall destruction effects failed:", err));
     }, COLLECT_MS);
-    batch.thralls.push({ name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
+    // "Whenever you destroy a thrall" riders skip dismissed thralls and the ones an enemy brought to 0 HP.
+    const byNecromancer = !dismissed && (tokenDoc.actor?.system?.attributes?.hp?.value ?? 0) > 0;
+    const neighbours = byNecromancer && hasItem(master, "sanguine-mastery", "Sanguine Mastery") ? bleedTargets(tokenDoc) : [];
+    batch.thralls.push({ byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
 }
 
 export async function resolveDestroyedThralls(master, thralls) {
@@ -31,13 +35,36 @@ export async function resolveDestroyedThralls(master, thralls) {
     if (master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
         await refreshEffect(master, "reinforcedSkeleton");
     }
+    const destroyed = thralls.filter(t => t.byNecromancer);
+    if (!destroyed.length) return;
+    if (hasItem(master, "become-as-spirit", "Become as Spirit")) await refreshEffect(master, "becomeAsSpirit");
+    await sanguineMasteryCard(master, destroyed);
 }
 
 /** Put the effect on the actor for its full duration, replacing one that is still running. */
 async function refreshEffect(master, key) {
     const old = findNecroEffects(master, key).map(i => i.id);
     if (old.length) await master.deleteEmbeddedDocuments("Item", old);
-    await master.createEmbeddedDocuments("Item", [await getNecroEffect(key)]);
+    await master.createEmbeddedDocuments("Item", [await getNecroEffect(key, {}, { level: master.level })]);
+}
+
+/** Living enemies next to a thrall, noted while its position still counts. */
+function bleedTargets(tokenDoc) {
+    return tokensWithin(tokenDoc, 5, t => (t.actor.system?.attributes?.hp?.value ?? 0) > 0
+        && t.actor.system?.details?.alliance !== "party"
+        && t.disposition !== CONST.TOKEN_DISPOSITIONS.FRIENDLY).map(t => ({ uuid: t.uuid, name: t.name }));
+}
+
+/** Sanguine Mastery: pick a creature next to the destroyed thrall to bleed. */
+async function sanguineMasteryCard(master, thralls) {
+    const targets = new Map(thralls.flatMap(t => t.neighbours).map(t => [t.uuid, t]));
+    if (!targets.size) return;
+    const buttons = [...targets.values()].map(t => `<button type="button" class="sanguine-bleed-btn" data-necro-id="${master.id}" data-target-uuid="${t.uuid}" style="background: #3a0000; color: #f87171; border: 1px solid #b91c1c; padding: 4px 8px; border-radius: 4px; cursor: pointer; flex: 1; min-width: 110px;"><i class="fas fa-tint"></i> ${t.name}</button>`).join("");
+    await createNecroCard({
+        speaker: ChatMessage.getSpeaker({ actor: master }),
+        flavor: `<strong>Sanguine Mastery</strong>`,
+        content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #b91c1c;"><p style="margin: 0 0 6px 0;">Blood sprays from the destroyed thrall${thralls.length > 1 ? "s" : ""}. Choose ${thralls.length > 1 ? "one adjacent creature per thrall" : "an adjacent creature"}: it takes 1 persistent bleed damage, or 1 more if it is already bleeding (once per round each).</p><div style="display: flex; gap: 6px; flex-wrap: wrap;">${buttons}</div></div>`
+    });
 }
 
 /** Blood Fascination: regain Hit Points for every thrall destroyed. */

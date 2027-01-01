@@ -27,6 +27,9 @@ import { executeLifeTap } from "./life-tap.js";
 import { executeMuscleBarrier } from "./muscle-barrier.js";
 import { executeBonyBarrage } from "./bony-barrage.js";
 import { executeSongOfTheSoul } from "./song-of-the-soul.js";
+import { executeSanguineTransference } from "./sanguine-transference.js";
+import { bindMarchButton } from "./march-of-the-dead.js";
+import { bindRefocusButton } from "./refocus.js";
 
 /**
  * Bind all top-bar summon, hazard, and utility buttons on the Command Deck.
@@ -43,6 +46,8 @@ export function bindHeaderSpellButtons(deck, html) {
     bindZombieHordeButtons(deck, html);
     bindBlossomingGoreButtons(deck, html);
     bindHeaderUtilityButtons(deck, html);
+    bindMarchButton(deck, html);
+    bindRefocusButton(deck, html);
 }
 
 /**
@@ -72,5 +77,6 @@ export const THRALL_ACTIONS = {
     "life-tap": executeLifeTap,
     "muscle-barrier": executeMuscleBarrier,
     "bony-barrage": executeBonyBarrage,
-    "song-of-the-soul": executeSongOfTheSoul
+    "song-of-the-soul": executeSongOfTheSoul,
+    "sanguine-transference": executeSanguineTransference
 };

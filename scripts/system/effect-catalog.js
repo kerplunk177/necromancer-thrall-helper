@@ -328,6 +328,38 @@ export const NECRO_EFFECTS = {
             }
         })
     },
+    becomeAsSpirit: {
+        official: "Compendium.pf2e.feat-effects.Item.BCWpJb8yCCA8aGT8",
+        slugs: ["effect-become-as-spirit"], names: ["Effect: Become as Spirit"],
+        inline: (ctx = {}) => ({
+            name: "Effect: Become as Spirit", type: "effect",
+            img: "icons/magic/death/undead-ghost-strike-white.webp",
+            system: {
+                slug: "effect-become-as-spirit",
+                duration: { value: 1, unit: "rounds", expiry: "turn-start" },
+                description: { value: p("Resistance to all damage (except force, ghost touch, spirit, or vitality) equal to half your level.") },
+                rules: [{ key: "Resistance", type: "all-damage", exceptions: ["force", "ghost-touch", "spirit", "vitality"], value: Math.floor((ctx.level ?? 1) / 2) }]
+            }
+        })
+    },
+    marchOfTheDead: {
+        slugs: ["effect-march-of-the-dead"], names: ["Effect: March of the Dead"],
+        // Ends at the start of the necromancer's next turn: PF2e reads the turn from context.origin.
+        inline: (ctx = {}) => ({
+            name: "Effect: March of the Dead", type: "effect",
+            img: "icons/magic/death/undead-zombie-grave-green.webp",
+            system: {
+                slug: "effect-march-of-the-dead",
+                duration: { value: 1, unit: "rounds", expiry: "turn-start" },
+                description: { value: p("Overwhelmed by the dead: encumbered and slowed 1 until the start of the necromancer's next turn.") },
+                rules: [
+                    { key: "GrantItem", uuid: "Compendium.pf2e.conditionitems.Item.Encumbered", onDeleteActions: { grantee: "restrict" } },
+                    { key: "GrantItem", uuid: "Compendium.pf2e.conditionitems.Item.Slowed", onDeleteActions: { grantee: "restrict" } }
+                ],
+                context: ctx.originUuid ? { origin: { actor: ctx.originUuid, token: ctx.originToken ?? null, item: null, spellcasting: null, rollOptions: [] }, target: null, roll: null } : null
+            }
+        })
+    },
     reanimatedFoe: {
         module: "necroReanimFoe00", slugs: ["reanimated-foe"], names: ["Reanimated Foe"], dynamic: ["description"],
         inline: (ctx = {}) => ({
