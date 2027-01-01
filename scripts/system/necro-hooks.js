@@ -1168,6 +1168,8 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         $html.find(".roll-damage-btn").remove();
     }
 
+    if (reactionUsed) $html.find(".instinctual-creation-btn").prop("disabled", true).text("Thralls created");
+
     if (reactionUsed) {
         const labelColor = reactionUsed === "Inevitable Return" ? "#c084fc" : "#f87171";
         $html.find(".death-reaction-actions").html(`
@@ -1366,7 +1368,14 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             if ($btn.hasClass("march-resolve-btn")) {
                 if (await resolveMarch(necro)) $btn.prop("disabled", true);
             } else if ($btn.hasClass("instinctual-creation-btn")) {
-                summonThralls(necro, 2, { title: "Instinctual Creation", rangeFeet: 5, proliferation: false });
+                if (message.getFlag(MODULE, "reactionUsed")) return notify("warn", "Instinctual Creation was already used for this initiative roll.");
+                summonThralls(necro, 2, {
+                    title: "Instinctual Creation", rangeFeet: 5, proliferation: false,
+                    onPlaced: () => {
+                        if (game.user.isGM) message.setFlag(MODULE, "reactionUsed", "Instinctual Creation");
+                        else game.socket.emit("module.necromancer-thrall-helper", { action: "lockDeathReaction", messageId: message.id, label: "Instinctual Creation" });
+                    }
+                });
             } else {
                 $btn.prop("disabled", true);
                 const targetUuid = $btn.attr("data-target-uuid");
