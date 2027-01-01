@@ -28,7 +28,7 @@ import { NecroDialog } from "../ui/necro-dialog.js";
 import { createNecroCard } from "./necro-card.js";
 import { dramatisZoneFlag } from "./dramatis-art.js";
 import { applyConditionAtLeast, applyOrRaiseBleed, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
-import { queueDestroyedThrall, thrallCounts } from "./thrall-destroyed.js";
+import { destroyedByNecromancer, queueDestroyedThrall, thrallCounts } from "./thrall-destroyed.js";
 import { resolveMarch } from "../spells/march-of-the-dead.js";
 import { summonThralls } from "../spells/summon-thrall.js";
 
@@ -758,7 +758,7 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
 
     // Thick Skin
     const thickSkinItem = masterActor.items.find(i => i.name === "Thick Skin" || i.slug === "thick-skin");
-    if (thickSkinItem && !window.SuppressThickSkin && thrallCounts("dismissThickSkin", !!options?.necroDismiss)) {
+    if (thickSkinItem && !window.SuppressThickSkin && destroyedByNecromancer(tokenDoc) && thrallCounts("dismissThickSkin", !!options?.necroDismiss)) {
         // Only the first thrall destroyed each round; outside combat, once per batch of thralls.
         const round = game.combat?.started ? `${game.combat.id}-${game.combat.round}` : null;
         if (round && masterActor.getFlag(MODULE, "thickSkinRound") === round) return;

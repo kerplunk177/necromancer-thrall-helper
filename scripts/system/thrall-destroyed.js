@@ -58,6 +58,9 @@ const counting = (thralls, key) => thralls.filter(t => thrallCounts(key, t.dismi
 
 const hasItem = (actor, slug, name) => actor.items.some(i => i.slug === slug || i.name === name);
 
+/** "Whenever you destroy a thrall" abilities skip thralls an enemy brought to 0 HP. */
+export const destroyedByNecromancer = (tokenDoc) => (tokenDoc.actor?.system?.attributes?.hp?.value ?? 0) > 0;
+
 /** Active GM: note a destroyed thrall. `dismissed`: its owner sent it away (see DISMISS_SETTINGS). */
 export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {}) {
     let batch = pending.get(master.uuid);
@@ -69,8 +72,7 @@ export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {
         resolveDestroyedThralls(batch.master, batch.thralls)
             .catch(err => console.error("Necromancer Thrall Helper | Thrall destruction effects failed:", err));
     }, COLLECT_MS);
-    // "Whenever you destroy a thrall" riders skip thralls an enemy brought to 0 HP.
-    const byNecromancer = (tokenDoc.actor?.system?.attributes?.hp?.value ?? 0) > 0;
+    const byNecromancer = destroyedByNecromancer(tokenDoc);
     const neighbours = byNecromancer && hasItem(master, "sanguine-mastery", "Sanguine Mastery") ? bleedTargets(tokenDoc) : [];
     batch.thralls.push({ dismissed, byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
 }
@@ -79,10 +81,10 @@ export async function resolveDestroyedThralls(master, thralls) {
     const blood = counting(thralls, "dismissHealsBlood"), flesh = counting(thralls, "dismissLeavesFlesh");
     if (blood.length && hasItem(master, "blood", "Blood")) await sanguineReturn(master, blood);
     if (flesh.length && hasItem(master, "flesh", "Flesh")) await goryRemainsCard(master, flesh);
-    if (counting(thralls, "dismissReinforcedSkeleton").length && master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
+    const destroyed = thralls.filter(t => t.byNecromancer);
+    if (counting(destroyed, "dismissReinforcedSkeleton").length && master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
         await refreshEffect(master, "reinforcedSkeleton");
     }
-    const destroyed = thralls.filter(t => t.byNecromancer);
     if (counting(destroyed, "dismissBecomeAsSpirit").length && hasItem(master, "become-as-spirit", "Become as Spirit")) {
         await refreshEffect(master, "becomeAsSpirit");
     }
