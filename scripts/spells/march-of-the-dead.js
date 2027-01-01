@@ -11,11 +11,35 @@ const findFeat = (actor) => actor?.items.find(i => i.slug === "march-of-the-dead
 export function surroundedEnemies(actor, count = 3) {
     const thrallIds = new Set(getActorThrallTokens(actor).map(t => t.id));
     return (canvas.scene?.tokens ?? []).filter(t => {
-        if (!t.actor || thrallIds.has(t.id) || t.actor.id === actor.id) return false;
+        if (!t.actor || t.hidden || thrallIds.has(t.id) || t.actor.id === actor.id) return false;
         if ((t.actor.system?.attributes?.hp?.value ?? 0) <= 0) return false;
         if (t.actor.system?.details?.alliance === "party" || t.disposition === CONST.TOKEN_DISPOSITIONS.FRIENDLY) return false;
         return tokensWithin(t, 5, other => thrallIds.has(other.id)).length >= count;
     });
+}
+
+let preview = null;
+export function clearMarchPreview() {
+    if (preview && !preview.destroyed) preview.destroy();
+    preview = null;
+}
+
+/** Outline the enemies that would have to save right now. */
+export function showMarchPreview(actor) {
+    clearMarchPreview();
+    if (!canvas.ready || !actor) return;
+    const pad = 3;
+    preview = new PIXI.Graphics();
+    preview.eventMode = "none";
+    preview.beginFill(0xef4444, 0.18);
+    preview.lineStyle(3, 0xef4444, 0.95);
+    for (const doc of surroundedEnemies(actor)) {
+        const token = doc.object;
+        if (token?.isVisible) preview.drawRoundedRect(token.x - pad, token.y - pad, token.w + pad * 2, token.h + pad * 2, 8);
+    }
+    preview.endFill();
+    preview.zIndex = 997;
+    canvas.tokens.addChild(preview);
 }
 
 /** First half: note the daily use and post the card whose button calls for the saves after the Strides. */
@@ -70,8 +94,12 @@ export async function resolveMarch(actor) {
 }
 
 export function bindMarchButton(deck, html) {
-    html.querySelector(".march-btn")?.addEventListener("click", (e) => {
+    const button = html.querySelector(".march-btn");
+    button?.addEventListener("mouseenter", () => showMarchPreview(game.actors.get(deck.necroId)));
+    button?.addEventListener("mouseleave", clearMarchPreview);
+    button?.addEventListener("click", (e) => {
         e.preventDefault();
+        clearMarchPreview();
         const actor = game.actors.get(deck.necroId) || game.user.character;
         if (actor) startMarch(deck, actor);
     });

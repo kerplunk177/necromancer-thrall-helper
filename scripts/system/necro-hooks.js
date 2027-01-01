@@ -30,7 +30,7 @@ import { createNecroCard } from "./necro-card.js";
 import { dramatisZoneFlag } from "./dramatis-art.js";
 import { applyConditionAtLeast, applyOrRaiseBleed, applyPersistentDamage, firstWithin, promptUser, toTokenDoc, tokensWithin } from "./rules-helpers.js";
 import { destroyedByNecromancer, queueDestroyedThrall, thrallCounts } from "./thrall-destroyed.js";
-import { resolveMarch } from "../spells/march-of-the-dead.js";
+import { clearMarchPreview, resolveMarch, showMarchPreview } from "../spells/march-of-the-dead.js";
 import { summonThralls } from "../spells/summon-thrall.js";
 
 const MODULE = "necromancer-thrall-helper";
@@ -1331,6 +1331,10 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
             if (targetContainer.length > 0) targetContainer.before(btnHtml); else $html.append(btnHtml);
         }
     }
+
+    $html.find(".march-resolve-btn")
+        .on("mouseenter", (e) => showMarchPreview(game.actors.get(e.currentTarget.dataset.necroId)))
+        .on("mouseleave click", clearMarchPreview);
 
     const customBtns = ".inevitable-return-btn, .flesh-terrain-btn, .blood-pool-spawn-btn, .gore-spawn-btn, .desperate-revival-trigger-btn, .heroic-spawn-btn, .perfected-spawn-btn, .march-resolve-btn, .sanguine-bleed-btn, .instinctual-creation-btn, .tsunami-limb-btn, .bone-armor-btn, .type-btn, .necro-type-btn, .harm-type-btn";
     $html.off("click", customBtns).on("click", customBtns, async (e) => {
