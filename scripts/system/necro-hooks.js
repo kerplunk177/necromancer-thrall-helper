@@ -721,7 +721,8 @@ for (const hook of ["createItem", "updateItem", "deleteItem"]) {
 }
 Hooks.on("updateToken", (_token, changes) => { if ("x" in changes || "y" in changes || "level" in changes) syncSanguineMastery(); });
 Hooks.on("updateActor", (_actor, changes) => { if (foundry.utils.hasProperty(changes, "system.attributes.hp.value")) syncSanguineMastery(); });
-Hooks.on("combatStart", () => syncSanguineMastery());
+// Not combatStart: that one only runs for the user who starts the combat.
+Hooks.on("updateCombat", (_combat, changes) => { if ("round" in changes || "turn" in changes) syncSanguineMastery(); });
 Hooks.on("deleteToken", () => syncSanguineMastery());
 
 /** Blood Pools last 1 minute of game time (10 rounds), however long the table takes to play it. */
