@@ -260,6 +260,9 @@ export function bindLivingGraveyardButtons(deck, html) {
 
                         const templateId = templateDoc ? templateDoc.id : null;
                         if (templateId) {
+                            // The template becomes a region on every level of the scene: keep it on the graveyard's.
+                            const zone = canvas.scene.regions.get(templateId);
+                            if (newTokenDoc.level) await zone?.update({ levels: [newTokenDoc.level] });
                             await newTokenDoc.update({ "flags.necromancer-thrall-helper.graveyardTemplateId": templateId });
                         }
 
