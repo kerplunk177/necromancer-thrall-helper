@@ -10,9 +10,44 @@ import { tokensWithin } from "./rules-helpers.js";
 const COLLECT_MS = 300;
 const pending = new Map(); // master actor uuid -> { master, thralls, timer }
 
+const MODULE = "necromancer-thrall-helper";
+
+/** World settings: does sending a thrall away count as destroying it for this ability? */
+const DISMISS_SETTINGS = [
+    {
+        key: "dismissHealsBlood",
+        name: "Dismissing Thralls: Blood Healing",
+        hint: "Dismissing a thrall heals a necromancer with the Blood fascination, as destroying it does. Turn off if dismissing leftover thralls becomes free healing at your table, for example after a fight."
+    },
+    {
+        key: "dismissLeavesFlesh",
+        name: "Dismissing Thralls: Flesh Terrain",
+        hint: "Dismissing a thrall offers a necromancer with the Flesh fascination difficult terrain in its space. Turn off if you want that terrain to cost a real sacrifice, or to keep the card out of chat when thralls are cleaned up."
+    },
+    {
+        key: "dismissBecomeAsSpirit",
+        name: "Dismissing Thralls: Become as Spirit",
+        hint: "Dismissing a thrall grants the feat's resistance to all damage for 1 round. Turn off if a necromancer shouldn't get that resistance every round without spending an action or a spell on the thrall."
+    },
+    {
+        key: "dismissSanguineMastery",
+        name: "Dismissing Thralls: Sanguine Mastery",
+        hint: "Dismissing a thrall lets the necromancer make an adjacent creature bleed. Turn off if thralls shouldn't be dismissed just to add bleed damage for free."
+    }
+];
+
+export function registerDismissSettings() {
+    for (const { key, name, hint } of DISMISS_SETTINGS) {
+        game.settings.register(MODULE, key, { name, hint, scope: "world", config: true, type: Boolean, default: true });
+    }
+}
+
+/** The thralls that count for an ability: all of them, or without the dismissed ones when its setting is off. */
+const counting = (thralls, key) => game.settings.get(MODULE, key) ? thralls : thralls.filter(t => !t.dismissed);
+
 const hasItem = (actor, slug, name) => actor.items.some(i => i.slug === slug || i.name === name);
 
-/** Active GM: note a destroyed thrall. `dismissed`: its owner sent it away, so it wasn't destroyed by an ability. */
+/** Active GM: note a destroyed thrall. `dismissed`: its owner sent it away (see DISMISS_SETTINGS). */
 export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {}) {
     let batch = pending.get(master.uuid);
     if (!batch) pending.set(master.uuid, batch = { master, thralls: [] });
@@ -23,22 +58,24 @@ export function queueDestroyedThrall(master, tokenDoc, { dismissed = false } = {
         resolveDestroyedThralls(batch.master, batch.thralls)
             .catch(err => console.error("Necromancer Thrall Helper | Thrall destruction effects failed:", err));
     }, COLLECT_MS);
-    // "Whenever you destroy a thrall" riders skip dismissed thralls and the ones an enemy brought to 0 HP.
-    const byNecromancer = !dismissed && (tokenDoc.actor?.system?.attributes?.hp?.value ?? 0) > 0;
+    // "Whenever you destroy a thrall" riders skip thralls an enemy brought to 0 HP.
+    const byNecromancer = (tokenDoc.actor?.system?.attributes?.hp?.value ?? 0) > 0;
     const neighbours = byNecromancer && hasItem(master, "sanguine-mastery", "Sanguine Mastery") ? bleedTargets(tokenDoc) : [];
-    batch.thralls.push({ byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
+    batch.thralls.push({ dismissed, byNecromancer, neighbours, name: tokenDoc.name, x: tokenDoc.x, y: tokenDoc.y, w: tokenDoc.width || 1, h: tokenDoc.height || 1 });
 }
 
 export async function resolveDestroyedThralls(master, thralls) {
-    if (hasItem(master, "blood", "Blood")) await sanguineReturn(master, thralls);
-    if (hasItem(master, "flesh", "Flesh")) await goryRemainsCard(master, thralls);
+    const blood = counting(thralls, "dismissHealsBlood"), flesh = counting(thralls, "dismissLeavesFlesh");
+    if (blood.length && hasItem(master, "blood", "Blood")) await sanguineReturn(master, blood);
+    if (flesh.length && hasItem(master, "flesh", "Flesh")) await goryRemainsCard(master, flesh);
     if (master.items.some(i => /reinforced\s*skeleton/i.test(i.name) || i.slug === "reinforced-skeleton")) {
         await refreshEffect(master, "reinforcedSkeleton");
     }
     const destroyed = thralls.filter(t => t.byNecromancer);
-    if (!destroyed.length) return;
-    if (hasItem(master, "become-as-spirit", "Become as Spirit")) await refreshEffect(master, "becomeAsSpirit");
-    await sanguineMasteryCard(master, destroyed);
+    if (counting(destroyed, "dismissBecomeAsSpirit").length && hasItem(master, "become-as-spirit", "Become as Spirit")) {
+        await refreshEffect(master, "becomeAsSpirit");
+    }
+    await sanguineMasteryCard(master, counting(destroyed, "dismissSanguineMastery"));
 }
 
 /** Put the effect on the actor for its full duration, replacing one that is still running. */
