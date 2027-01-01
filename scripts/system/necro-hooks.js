@@ -301,6 +301,7 @@ Hooks.once("ready", async () => {
         }
 
         if (originName.includes("Blossoming Gore Hazard")) {
+            const sprouts = [];
             for (const [tokenId, targetData] of Object.entries(payload.targets)) {
                 if (targetData.hasApplied) continue;
                 const token = canvas.tokens.get(tokenId);
@@ -319,12 +320,20 @@ Hooks.once("ready", async () => {
                     try { await applyConditionAtLeast(token.actor, "drained", drainedVal); } catch (e) {}
                 }
                 const thrallsToSpawn = dos === "failure" ? 1 : dos === "criticalFailure" ? 2 : 0;
-                let receiptContent = `<span style="color: #ff8c00; font-weight: bold;">Drained ${drainedVal}</span>`;
-                if (thrallsToSpawn > 0) {
-                    receiptContent += `<br><div style="margin-top: 4px;"><button type="button" class="gore-spawn-btn" data-count="${thrallsToSpawn}" data-target-id="${tokenId}" style="background: #220000; color: #ff6b6b; border: 1px solid #ff0000; padding: 2px; font-size: 0.85em; border-radius: 4px; cursor: pointer;"><i class="fas fa-ghost"></i> Sprout ${thrallsToSpawn} Thrall(s)</button></div>`;
-                }
+                const receiptContent = `<span style="color: #ff8c00; font-weight: bold;">Drained ${drainedVal}</span>`;
+                if (thrallsToSpawn > 0) sprouts.push({ tokenId, name: token.name, count: thrallsToSpawn });
                 pushReceipt(tokenId, token, receiptContent, `Blossoming Gore (${dos})`);
                 targetData.hasApplied = true;
+            }
+            // On a card of its own: AoE Easy Resolve strips buttons out of its receipts.
+            if (sprouts.length) {
+                const caster = payload.originItem?.actor ?? payload.caster ?? null;
+                const buttons = sprouts.map(t => `<button type="button" class="gore-spawn-btn" data-count="${t.count}" data-target-id="${t.tokenId}" data-necro-id="${caster?.id ?? ""}" style="background: #220000; color: #ff6b6b; border: 1px solid #ff0000; padding: 4px 8px; margin-top: 4px; border-radius: 4px; cursor: pointer;"><i class="fas fa-ghost"></i> ${t.name}: sprout ${t.count} thrall${t.count > 1 ? "s" : ""}</button>`).join("");
+                await createNecroCard({
+                    speaker: ChatMessage.getSpeaker({ actor: caster }),
+                    flavor: `<strong>Blossoming Gore</strong>`,
+                    content: `<div style="background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; border-left: 4px solid #ff0000;"><p style="margin: 0 0 4px 0;">The drained blood takes shape.</p>${buttons}</div>`
+                });
             }
         }
 
@@ -1428,7 +1437,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 
         else if ($btn.hasClass("gore-spawn-btn")) {
             e.preventDefault();
-            const count = parseInt($btn.attr("data-count"), 10), targetToken = canvas.tokens.get($btn.attr("data-target-id")), attacker = game.user.character || canvas.tokens.controlled[0]?.actor;
+            const count = parseInt($btn.attr("data-count"), 10), targetToken = canvas.tokens.get($btn.attr("data-target-id")), attacker = game.actors.get($btn.attr("data-necro-id")) || game.user.character || canvas.tokens.controlled[0]?.actor;
             if (!attacker) return notify("warn", "No Necromancer found to command the thralls!");
             const presets = typeof getThrallPresets === "function" ? getThrallPresets(attacker) : [];
             if (presets.length === 0) return notify("warn", "No thrall presets found.");
