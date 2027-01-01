@@ -797,7 +797,7 @@ Hooks.on("deleteToken", async (tokenDoc, options) => {
         // Only the first thrall destroyed each round; outside combat, once per batch of thralls.
         const round = game.combat?.started ? `${game.combat.id}-${game.combat.round}` : null;
         if (round && masterActor.getFlag(MODULE, "thickSkinRound") === round) return;
-        if (!firstWithin(`thick-skin-${masterActor.uuid}`, 2000)) return;
+        if (!firstWithin(`thick-skin-${masterActor.uuid}-${round}`, 2000)) return;
 
         // The document: this GM may be viewing another level, where the token isn't drawn.
         const necroToken = masterActor.getActiveTokens(false, true)[0] || tokenDoc.parent?.tokens.find(t => t.actorId === masterActor.id);
